@@ -1,0 +1,109 @@
+# 技術構成案
+
+仕様確定前の設計方針です。パッケージの細かなバージョン・クラウド配備先は基盤実装時に決定します。
+
+## 1. 全体構成
+
+```mermaid
+flowchart LR
+    U[社内担当者] --> WEB[React / TypeScript]
+    WEB --> API[ASP.NET Core / .NET 10]
+    API --> DB[(PostgreSQL)]
+    API --> CALC[課金ドメインロジック]
+    API --> GEN[開発用の疑似実績生成]
+```
+
+- フロントエンド: React、TypeScript、Viteを候補とする。
+- バックエンド: .NET 10 / ASP.NET Core Web API、EF Core + PostgreSQLプロバイダーを候補とする。
+- PostgreSQLは単一DB・共有スキーマとし、テナント関連データをTenantIdまたは契約の関連で識別する。
+- 初期版はモジュール分割した単一API。マイクロサービス、メッセージブローカー、分散トランザクションは導入しない。
+- OpenAPIをAPI契約とし、フロントエンドとの型の整合を検証する。
+- ローカルはDev Container内でWeb・APIを開発し、Docker Compose上のPostgreSQLに接続する。[開発環境](development.md)を参照。本番環境へのデプロイは想定しない。
+
+## 2. モジュールと配置案
+
+| モジュール | 責務 |
+| --- | --- |
+| Sales | 顧客、受注、確定・取消 |
+| Tenancy | テナント、状態履歴、管理者 |
+| Catalog | サービス、料金プラン版、公開 |
+| Subscriptions | 有効化、料金変更予約、終了予約 |
+| Billing | 実績集計、純粋な料金計算、プレビュー、締め |
+| Audit | 重要操作の監査 |
+
+予定する配置は`src/web`、`src/api`、`tests`、`infra`。現時点でこれらのディレクトリは未作成。
+
+APIのエンドポイント・ユースケース・ドメインルール・永続化の責務を分けるが、初期段階から多数のプロジェクトや汎用Repositoryを設けない。料金計算はHTTP・DBに依存しない関数として単体テスト可能にする。
+
+## 3. API候補
+
+プレフィックスは`/api`。以下は主要操作であり、完全なOpenAPI定義は実装前に作成する。
+
+| メソッド / パス | 用途 |
+| --- | --- |
+| `GET /session` | 模擬ログイン状態・社内ロールの取得 |
+| `POST /dev/session` | 開発環境限定の模擬ログイン |
+| `GET, POST /customers` | 顧客参照・作成 |
+| `GET, POST /orders` | 受注参照・作成 |
+| `POST /orders/{id}/confirm` | 受注確定 |
+| `POST /orders/{id}/cancel` | 未有効化受注の取消 |
+| `POST /orders/{id}/tenant` | 未指定受注に同一顧客のテナントを紐付け |
+| `GET, POST /tenants` | テナント参照・作成 |
+| `POST /tenants/{id}/activate` | アクティベーション |
+| `POST /tenants/{id}/administrators` | 管理者設定 |
+| `POST /tenants/{id}/administrators/{adminId}/deactivate` | 管理者無効化 |
+| `POST /tenants/{id}/suspend` | 停止 |
+| `POST /tenants/{id}/resume` | 再開 |
+| `GET /services` | カタログ・料金プラン参照 |
+| `POST /services/{id}/price-plan-versions` | 料金プラン版の作成 |
+| `POST /price-plan-versions/{id}/publish` | プラン版公開 |
+| `POST /order-lines/{id}/activate` | 契約作成・サービス有効化 |
+| `POST /subscriptions/{id}/price-changes` | 翌月以降の料金変更予約 |
+| `POST /subscriptions/{id}/termination` | 翌月以降の終了予約 |
+| `POST /dev/usage-batches` | 疑似利用実績生成 |
+| `GET /tenants/{id}/usage?month=YYYY-MM` | 月次実績参照 |
+| `GET /tenants/{id}/billing-preview?month=YYYY-MM` | 料金プレビュー |
+| `POST /tenants/{id}/billing-periods/{month}/close` | 月次締め |
+| `GET /tenants/{id}/invoices` | 確定請求一覧 |
+| `GET /invoices/{id}` | 確定請求・明細参照 |
+| `GET /audit-logs` | 監査参照 |
+
+- 一覧にはページング・上限・安定したソートを設ける。
+- 参照不能・不存在は404、未認証は401、権限不足は403、入力形式不正は400、状態・重複競合は409を基本とする。
+- エラーはProblem Detailsを用い、業務エラーコード・説明・相関IDを返す。予期しない例外は500として記録し、成功扱いにしない。
+- 冪等な再要求では既存結果を返す。疑似生成は`Idempotency-Key`必須。有効化は受注明細、締めはテナント・月を業務上の冪等キーにする。
+- 単純な更新には更新版を渡し、競合は409で通知する。
+
+## 4. 認証・デモ環境の境界
+
+- 模擬ログインは開発環境限定。選択した社内ロールをサーバー側セッションで保持する。
+- 通常APIは任意のリクエストヘッダーに書かれたロールを信頼しない。
+- 模擬ログイン・疑似実績生成APIはDevelopment以外では登録せず、本番環境で模擬認証が有効なら起動を失敗させる。
+- 初期版を外部公開しない。本番相当環境への配備前に外部IdP、通信・Cookie設定、CSRF対策などの設計を確定する。
+- ローカルでもCookieセッションによる更新要求にはCSRF対策を行い、許可オリジンを固定する。
+- 権限はサーバーのポリシーで検証する。UI非表示だけに依存しない。
+- テナントIDと契約・管理者・実績の所属を必ず照合する。社内横断アクセスは許容するが、異なるテナントのデータを混在させない。
+- 秘密値は環境変数等で渡し、サンプルはダミー値のみ。監査の変更前後データも必要な項目に限定する。
+
+## 5. データ整合性と時刻
+
+- [ドメインの不変条件](domain-model.md#4-不変条件)はアプリの検証とDB制約の両方で保護する。
+- 受注明細ID、イベントID、請求のテナント・月などに一意制約を設ける。
+- PostgreSQLの制約違反は適切な業務エラーへ変換する。例外を広く握り潰さない。
+- [ロック順序](domain-model.md#5-履歴と同時実行)を共有ヘルパーで統一し、操作ごとに別の排他方式を持たせない。
+- 時刻はサーバーで決定し、テストでは.NETの`TimeProvider`等で固定する。ブラウザ時刻で課金開始・締め可否を決定しない。
+- DBマイグレーションと架空seedは分離する。seedは開発用コマンドに限定し、既存DBを自動初期化しない。
+
+## 6. 検証方針
+
+| レベル | 対象 |
+| --- | --- |
+| .NET単体 | 段階・ブロック・ユニーク集計、端数、月境界、料金改定、開始・終了・停止 |
+| PostgreSQL統合 | 排他・一意制約、同時有効化、停止との競合、締めと実績の競合、ロールバック |
+| API統合 | ロール、模擬APIの環境制限、CSRF、入力、Problem Details、冪等要求 |
+| Reactコンポーネント | 必須入力、操作不可の理由、失敗表示、請求内訳 |
+| E2E | 新規開設の一連の流れ、既存テナントへの追加、生成から締め・再表示 |
+
+バックエンドはxUnit、フロントエンドはVitest / Testing Libraryを候補とし、E2EはPlaywrightを使用する。E2EのDBはTestcontainersで開発DBから分離する。DB固有の整合性検証をインメモリDBで代用しない。
+
+開発環境のスモークテストは[開発手順](development.md)に記載する。アプリケーションのビルド・テストコマンドは実装時に追加する。
