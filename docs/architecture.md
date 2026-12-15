@@ -1,6 +1,6 @@
 # 技術構成案
 
-仕様確定前の設計方針です。パッケージの細かなバージョン・クラウド配備先は基盤実装時に決定します。
+初期版の技術構成です。対応するパッケージのバージョンは各プロジェクトの定義に記録し、クラウド配備は対象外とします。
 
 ## 1. 全体構成
 
@@ -13,12 +13,18 @@ flowchart LR
     API --> GEN[開発用の疑似実績生成]
 ```
 
-- フロントエンド: React、TypeScript、Viteを候補とする。
-- バックエンド: .NET 10 / ASP.NET Core Web API、EF Core + PostgreSQLプロバイダーを候補とする。
+- フロントエンド: React、TypeScript、Vite。
+- バックエンド: .NET 10 / ASP.NET Core Minimal API、NpgsqlとDapper、SQLマイグレーション。PostgreSQL固有の制約と排他を明示する。
 - PostgreSQLは単一DB・共有スキーマとし、テナント関連データをTenantIdまたは契約の関連で識別する。
 - 初期版はモジュール分割した単一API。マイクロサービス、メッセージブローカー、分散トランザクションは導入しない。
 - OpenAPIをAPI契約とし、フロントエンドとの型の整合を検証する。
 - ローカルはDev Container内でWeb・APIを開発し、Docker Compose上のPostgreSQLに接続する。[開発環境](development.md)を参照。本番環境へのデプロイは想定しない。
+
+### UIの方針
+
+調査時点（2026年12月）の候補は、コードを取り込んでカスタマイズできる[shadcn/ui](https://ui.shadcn.com/docs)、機能の豊富な[Material UI](https://mui.com/material-ui/getting-started/)、アクセシブルな低レベル部品を段階導入できる[Radix Primitives](https://www.radix-ui.com/primitives/docs/overview/introduction)。今回は既存のネイティブフォームとテーブルを維持し、フレームワーク全体の導入は見送る。複雑な対話部品が必要になった場合にRadix等を再評価する。
+
+共通CSSのデザイントークン、サイドナビ、状態表示と[Carbonのデータテーブル指針](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines)を参考に情報階層を整え、アイコンはLucideを使用する。小画面での横スクロール、キーボード操作、ラベル、フォーカス表示、色以外での状態識別を維持する。
 
 ## 2. モジュールと配置案
 
@@ -31,13 +37,13 @@ flowchart LR
 | Billing | 実績集計、純粋な料金計算、プレビュー、締め |
 | Audit | 重要操作の監査 |
 
-予定する配置は`src/web`、`src/api`、`tests`、`infra`。現時点でこれらのディレクトリは未作成。
+Webは`src/web`、APIとSQLマイグレーションは`src/api`、アプリのテストは`tests`に配置する。
 
 APIのエンドポイント・ユースケース・ドメインルール・永続化の責務を分けるが、初期段階から多数のプロジェクトや汎用Repositoryを設けない。料金計算はHTTP・DBに依存しない関数として単体テスト可能にする。
 
 ## 3. API候補
 
-プレフィックスは`/api`。以下は主要操作であり、完全なOpenAPI定義は実装前に作成する。
+プレフィックスは`/api`。以下は主要操作であり、実行中のAPIから`/openapi/v1.json`でルートと入力の定義を取得できる。
 
 | メソッド / パス | 用途 |
 | --- | --- |
@@ -92,6 +98,7 @@ APIのエンドポイント・ユースケース・ドメインルール・永�
 - PostgreSQLの制約違反は適切な業務エラーへ変換する。例外を広く握り潰さない。
 - [ロック順序](domain-model.md#5-履歴と同時実行)を共有ヘルパーで統一し、操作ごとに別の排他方式を持たせない。
 - 時刻はサーバーで決定し、テストでは.NETの`TimeProvider`等で固定する。ブラウザ時刻で課金開始・締め可否を決定しない。
+- プラン定義の金額はPostgreSQLの`jsonb`数値（`numeric`）と.NETの`decimal`で扱い、APIに返す単価は十進文字列にする。
 - DBマイグレーションと架空seedは分離する。seedは開発用コマンドに限定し、既存DBを自動初期化しない。
 
 ## 6. 検証方針
@@ -106,4 +113,4 @@ APIのエンドポイント・ユースケース・ドメインルール・永�
 
 バックエンドはxUnit、フロントエンドはVitest / Testing Libraryを候補とし、E2EはPlaywrightを使用する。E2EのDBはTestcontainersで開発DBから分離する。DB固有の整合性検証をインメモリDBで代用しない。
 
-開発環境のスモークテストは[開発手順](development.md)に記載する。アプリケーションのビルド・テストコマンドは実装時に追加する。
+環境スモークとアプリのビルド・テストコマンドは[開発手順](development.md#検証コマンド)に記載する。

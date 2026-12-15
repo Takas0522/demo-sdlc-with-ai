@@ -1,0 +1,247 @@
+// @ts-check
+const { randomUUID } = require("node:crypto");
+const { setTimeout: delay } = require("node:timers/promises");
+const { Client } = require("pg");
+const { test, expect, startProcess, apiDll } = require("./app.fixture");
+
+test.use({ actionTimeout: 10_000 });
+
+/** @param {import("@playwright/test").APIResponse} response @param {number} status */
+async function json(response, status = 200) {
+  const body = await response.text();
+  expect(response.status(), body).toBe(status);
+  return JSON.parse(body);
+}
+
+/**
+ * @param {import("@playwright/test").APIRequestContext} request
+ * @param {{apiUrl: string, webUrl: string}} app
+ * @param {string} role
+ */
+async function session(request, app, role) {
+  const origin = { Origin: app.webUrl };
+  const data = await json(await request.post(`${app.apiUrl}/api/dev/session`, { headers: origin, data: { role } }));
+  return {
+    get: (/** @type {string} */ path) => request.get(`${app.apiUrl}/api${path}`),
+    post: (/** @type {string} */ path, /** @type {object} */ body, key = "") =>
+      request.post(`${app.apiUrl}/api${path}`, {
+        data: body,
+        headers: { ...origin, "X-CSRF-Token": data.csrfToken, ...(key ? { "Idempotency-Key": key } : {}) },
+      }),
+  };
+}
+
+/** @param {Awaited<ReturnType<typeof session>>} api */
+async function demoTenant(api) {
+  const tenants = await json(await api.get("/tenants"));
+  const tenant = tenants.find((/** @type {{code:string}} */ item) => item.code === "hokusei-hq");
+  return json(await api.get(`/tenants/${tenant.id}`));
+}
+
+test("usage does not double count and monthly close serializes with a late batch", async ({ app, request }) => {
+  const api = await session(request, app, "Operations");
+  const tenant = await demoTenant(api);
+  const insight = tenant.subscriptions.find((/** @type {{serviceCode:string}} */ item) => item.serviceCode === "INSIGHT");
+  const flow = tenant.subscriptions.find((/** @type {{serviceCode:string}} */ item) => item.serviceCode === "FLOW");
+  const instant = "2026-11-15T10:00:00+09:00";
+  const conditions = { subscriptionId: insight.id, from: instant, to: instant, seed: 22, eventCount: 6, userCount: 3 };
+  const key = randomUUID();
+  const path = "/dev/usage-batches";
+  const first = await json(await api.post(path, conditions, key));
+  expect(await json(await api.post(path, conditions, key))).toEqual(first);
+  expect((await json(await api.post(path, { ...conditions, seed: 23 }, key), 409)).code).toBe("idempotency_conflict");
+
+  const previewPath = `/tenants/${tenant.id}/billing-preview?month=2026-11`;
+  const preview = await json(await api.get(previewPath));
+  expect(preview.total).toBe(40425);
+  expect(preview.lines.find((/** @type {{serviceCode:string}} */ line) => line.serviceCode === "INSIGHT"))
+    .toMatchObject({ eventCount: 16, quantity: 3, amount: 2400 });
+
+  const late = { ...conditions, subscriptionId: flow.id, eventCount: 2, userCount: 1 };
+  const closePath = `/tenants/${tenant.id}/billing-periods/2026-11/close`;
+  const [closed, registered] = await Promise.all([api.post(closePath, {}), api.post(path, late, randomUUID())]);
+  const invoice = await json(closed);
+  if (registered.ok()) expect(invoice.total).toBe(40428);
+  else {
+    expect((await json(registered, 409)).code).toBe("billing_period_closed");
+    expect(invoice.total).toBe(40425);
+  }
+  expect((await json(await api.post(path, late, randomUUID()), 409)).code).toBe("billing_period_closed");
+  expect(await json(await api.get(`/invoices/${invoice.id}`))).toEqual(invoice);
+});
+
+test("published revisions require explicit scheduling and cannot alter the fixed invoice", async ({ app, request }) => {
+  const api = await session(request, app, "Admin");
+  const tenant = await demoTenant(api);
+  const catalog = await json(await api.get("/services"));
+  const doc = catalog.find((/** @type {{code:string}} */ item) => item.code === "DOC");
+  const contract = tenant.subscriptions.find((/** @type {{serviceCode:string}} */ item) => item.serviceCode === "DOC");
+  const today = new Date(Date.now() + 9 * 3600000);
+  const month = (/** @type {number} */ offset) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + offset, 1))
+    .toISOString().slice(0, 7);
+  const tenantPath = `/tenants/${tenant.id}`;
+  const invoice = await json(await api.post(`${tenantPath}/billing-periods/2026-11/close`, {}));
+  const preview = `${tenantPath}/billing-preview?month=${month(1)}`;
+
+  const draft = await json(await api.post(`/services/${doc.id}/price-plan-versions`, {
+    availableMonth: month(1), name: "翌月適用", unitLabel: "ページ",
+    definition: { kind: "Block", baseAmount: "50", unitPrice: "350", blockSize: 200, tiers: [] },
+  }), 201);
+  expect(draft.definition).toMatchObject({ baseAmount: "50", unitPrice: "350", blockSize: 200 });
+  const changePath = `/subscriptions/${contract.id}/price-changes`;
+  const change = { pricePlanVersionId: draft.id, month: month(1), version: contract.version };
+  expect(await json(await api.post(changePath, change), 409)).toHaveProperty("code", "price_plan_unavailable");
+  await json(await api.post(`/price-plan-versions/${draft.id}/publish`, {}));
+  const docLine = (/** @type {{lines: {serviceCode: string, amount: number}[]}} */ view) =>
+    view.lines.find(item => item.serviceCode === "DOC");
+  expect(docLine(await json(await api.get(preview)))?.amount).toBe(0);
+  const scheduled = await json(await api.post(changePath, change));
+  expect(docLine(await json(await api.get(preview)))?.amount).toBe(50);
+  const terminate = `/subscriptions/${contract.id}/termination`;
+  expect(await json(await api.post(terminate, { month: month(1), version: scheduled.version }), 409))
+    .toHaveProperty("code", "price_change_after_termination");
+  await json(await api.post(terminate, { month: month(2), version: scheduled.version }));
+  expect(docLine(await json(await api.get(`${tenantPath}/billing-preview?month=${month(2)}`)))).toBeUndefined();
+  expect(await json(await api.get(`/invoices/${invoice.id}`))).toEqual(invoice);
+});
+
+test("production OpenAPI does not expose development mutations", async () => {
+  const api = startProcess("Production API", "dotnet", [apiDll, "--urls", "http://127.0.0.1:0"], {
+    env: { ...process.env, DOTNET_ENVIRONMENT: "Production", ASPNETCORE_ENVIRONMENT: "Production",
+      Demo__Enabled: "false", Logging__LogLevel__Microsoft: "Information" },
+  });
+  try {
+    const url = await api.waitFor(() => api.output().match(/Now listening on:\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1]);
+    const response = await fetch(`${url}/openapi/v1.json`);
+    expect(response.ok).toBe(true);
+    const { paths } = await response.json();
+    expect(paths).toHaveProperty("/api/session");
+    expect(paths).not.toHaveProperty("/api/dev/session");
+    expect(paths).not.toHaveProperty("/api/dev/usage-batches");
+  } finally {
+    await api.stop();
+  }
+});
+
+test("close rolls back on audit failure and finalized records cannot be rewritten", async ({ app, request }) => {
+  const api = await session(request, app, "Operations");
+  const tenant = await demoTenant(api);
+  const db = new Client({ connectionString: app.databaseUri });
+  await db.connect();
+  try {
+    const close = `/tenants/${tenant.id}/billing-periods/2026-11/close`;
+    await db.query("ALTER TABLE audit_logs ADD CONSTRAINT test_audit_failure CHECK (operation <> 'CloseBillingPeriod') NOT VALID");
+    await json(await api.post(close, {}), 409);
+    expect(await json(await api.get(`/tenants/${tenant.id}/billing-preview?month=2026-11`)))
+      .toMatchObject({ state: "Open", total: 40425 });
+    expect(await json(await api.get(`/tenants/${tenant.id}/invoices`))).toEqual([]);
+    await db.query("ALTER TABLE audit_logs DROP CONSTRAINT test_audit_failure");
+    const invoice = await json(await api.post(close, {}));
+    await expect(db.query("UPDATE invoices SET closed_at = now() WHERE id = $1", [invoice.id]))
+      .rejects.toMatchObject({ code: "23514" });
+    expect(await json(await api.get(`/invoices/${invoice.id}`))).toEqual(invoice);
+  } finally {
+    await db.end();
+  }
+});
+
+test("demo portfolio shows varied work and preserves existing changes on reseed", async ({ app, request }) => {
+  const api = await session(request, app, "Admin");
+  expect(await json(await api.get("/dashboard")))
+    .toMatchObject({ pendingOrders: 12, unprovisioned: 6, missingAdministrators: 2, awaitingActivation: 2 });
+  expect(await json(await api.get("/customers"))).toHaveLength(13);
+  const tenants = await json(await api.get("/tenants"));
+  expect(tenants).toHaveLength(21);
+  expect(new Set(tenants.map((/** @type {{state:string}} */ tenant) => tenant.state)))
+    .toEqual(new Set(["Active", "Suspended", "Provisioned"]));
+
+  const tenant = tenants.find((/** @type {{code:string}} */ item) => item.code === "kohaku-hq");
+  const path = `/tenants/${tenant.id}`;
+  const invoices = await json(await api.get(`${path}/invoices`));
+  expect(invoices).toHaveLength(2);
+  const invoice = await json(await api.get(`/invoices/${invoices[0].id}`));
+  expect(invoice).toMatchObject({ state: "Closed", canClose: false });
+  expect(invoice.total).toBeGreaterThan(13200);
+  const usagePath = `${path}/usage?month=${invoice.month}`;
+  const usage = await json(await api.get(usagePath));
+  expect(usage.lines.find((/** @type {{serviceCode:string}} */ line) => line.serviceCode === "FLOW").eventCount)
+    .toBeGreaterThan(0);
+  const audits = await json(await api.get("/audit-logs"));
+  expect(audits).toEqual(expect.arrayContaining([
+    expect.objectContaining({ actor: "demo:seed", operation: "CloseBillingPeriod", entityId: invoice.id }),
+  ]));
+
+  const db = new Client({ connectionString: app.databaseUri });
+  await db.connect();
+  try {
+    await db.query("UPDATE tenants SET name = $1, code = 'sample-kohaku-hq' WHERE id = $2", ["運用で変更した名称", tenant.id]);
+    await db.query("UPDATE customers SET code = 'SAMPLE-KOHAKU' WHERE id = $1", [tenant.customerId]);
+    await db.query("UPDATE customers SET code = 'C0001' WHERE code = 'C0002'");
+  } finally {
+    await db.end();
+  }
+  await app.seed();
+  expect(await json(await api.get(`${path}/invoices`))).toEqual(invoices);
+  expect(await json(await api.get(usagePath))).toEqual(usage);
+  expect(await json(await api.get(path))).toMatchObject({ name: "運用で変更した名称", code: "kohaku-hq" });
+  expect(await json(await api.get(`/customers/${tenant.customerId}`))).toHaveProperty("code", "SAMPLE-KOHAKU");
+  const conflictDb = new Client({ connectionString: app.databaseUri });
+  await conflictDb.connect();
+  try {
+    await conflictDb.query("UPDATE customers SET code = 'C0002' WHERE code = 'C0001'");
+  } finally {
+    await conflictDb.end();
+  }
+  await app.seed();
+  const updatedTenant = await json(await api.get(path));
+  const updatedCustomer = await json(await api.get(`/customers/${tenant.customerId}`));
+  expect(updatedCustomer).toHaveProperty("code", "C0001");
+  await app.seed();
+  expect(await json(await api.get(path))).toEqual(updatedTenant);
+  expect(await json(await api.get(`/customers/${tenant.customerId}`))).toEqual(updatedCustomer);
+  expect(await json(await api.get(`${path}/invoices`))).toEqual(invoices);
+  expect(await json(await api.get(usagePath))).toEqual(usage);
+  expect(await json(await api.get("/audit-logs"))).toEqual(audits);
+});
+
+test("suspension preserves fixed charges and rejects usage by event time", async ({ app, request }) => {
+  const api = await session(request, app, "Operations");
+  const tenant = await demoTenant(api);
+  const flow = tenant.subscriptions.find((/** @type {{serviceCode:string}} */ item) => item.serviceCode === "FLOW");
+  const path = `/tenants/${tenant.id}`;
+  const suspended = await json(await api.post(`${path}/suspend`, { version: tenant.version, reason: "検証用停止" }));
+  await delay(10);
+  const now = new Date();
+  const month = new Date(now.valueOf() + 9 * 3600000).toISOString().slice(0, 7);
+  const duringSuspension = { subscriptionId: flow.id, from: now.toISOString(), to: now.toISOString(),
+    seed: 33, eventCount: 1, userCount: 1 };
+  const generate = "/dev/usage-batches";
+  expect(await json(await api.post(generate, duringSuspension, randomUUID()), 409))
+    .toHaveProperty("code", "tenant_not_active_during_usage");
+  const earlier = "2026-11-18T10:00:00+09:00";
+  await json(await api.post(generate, { ...duringSuspension, from: earlier, to: earlier }, randomUUID()));
+  const preview = await json(await api.get(`${path}/billing-preview?month=${month}`));
+  expect(preview.total).toBe(13200);
+  await json(await api.post(`${path}/resume`, { version: suspended.version }));
+  expect(await json(await api.post(generate, duringSuspension, randomUUID()), 409))
+    .toHaveProperty("code", "tenant_not_active_during_usage");
+});
+
+test("browser previews, closes and reopens the seeded invoice", async ({ app, page }) => {
+  await page.goto(`${app.webUrl}/#/billing`);
+  await page.getByRole("combobox", { name: "ロール", exact: true }).selectOption("Operations");
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await page.getByRole("combobox", { name: "テナント", exact: true })
+    .selectOption({ label: "北星商事 本社 (hokusei-hq)" });
+  await page.getByLabel("対象月").fill("2026-11");
+  await page.getByRole("button", { name: "請求プレビューを表示" }).click();
+  await expect(page.getByRole("table", { name: "請求明細" }).getByText("Aoba Flow")).toBeVisible();
+  await page.getByRole("checkbox", { name: "内容を確認し、この月の請求を確定する" }).check();
+  await page.getByRole("button", { name: "月次締めを実行" }).click();
+  await page.getByRole("link", { name: "確定請求を表示" }).click();
+  await expect(page.getByRole("heading", { name: "2026-11 の確定請求" })).toBeVisible();
+  await expect(page.getByText(/40,425/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "2026-11 の確定請求" })).toBeVisible();
+  await expect(page.getByText(/40,425/)).toBeVisible();
+});

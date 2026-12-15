@@ -1,6 +1,9 @@
 node_modules/
 playwright-report/
 test-results/
+bin/
+obj/
+dist/
 .env
 .env.*
 !.env.example

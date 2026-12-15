@@ -6,9 +6,7 @@ React / .NET 10 / PostgreSQLを使用し、GitHubとGitHub Copilotを使って�
 
 ## 現在の段階
 
-**仕様レビュー用の初版です。アプリケーションは未実装です。** Dev Containerと開発環境のスモークテストを用意しています。
-
-ユーザー確認済みの対象範囲と、設計上の提案を区別しています。特に課金・停止・締めのルールは、以下のドキュメントをレビューしてから確定します。
+開発環境内で動く初期版です。[開発手順](docs/development.md#アプリの起動)で起動し、営業・運用・システム管理者の架空ロールを切り替えて操作できます。Dev Container、Issue・PRテンプレート、Copilot向け指示、Actions定義を用意しています。
 
 ## ドキュメント
 
@@ -36,9 +34,8 @@ React / .NET 10 / PostgreSQLを使用し、GitHubとGitHub Copilotを使って�
 
 ## 次のステップ
 
-1. [要件のレビュー項目](docs/requirements.md#8-レビューで確定する事項)を合意する。
-2. ドキュメントの変更をPRでレビューし、初期仕様を確定する。
-3. [開発バックログ案](docs/sdlc.md#3-開発バックログ案)からGitHub Issuesを作成する。
-4. 技術基盤と、受注から有効化までの最小シナリオを実装する。
+1. [開発手順](docs/development.md#アプリの起動)でアプリを起動する。
+2. [デモシナリオ](docs/sdlc.md#5-デモの進め方)に沿って受注・有効化・請求を確認する。
+3. 追加変更は[次回からの運用](docs/agentic-devops.md#7-導入状況と次回からの運用)に沿ってIssue・PRに分ける。
 
-この段階ではGitHubのIssue・Project・PR・Actions設定はまだ作成していません。
+Issue・Project・PRの作成やGitHub側の保護設定は別途必要です。Actions定義はリポジトリにありますが、GitHub上での有効化・実行結果と必須チェックの設定は別途確認してください。[導入状況と次回の運用](docs/agentic-devops.md#7-導入状況と次回からの運用)を参照してください。

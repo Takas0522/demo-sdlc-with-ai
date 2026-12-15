@@ -28,7 +28,48 @@ npm run test:e2e:smoke
 
 GitHub CLIは`gh auth login`、Copilot CLIは`copilot`起動後の`/login`で必要に応じて認証する。認証情報をリポジトリに保存しない。CLIの使用可否は契約とポリシーに従う。
 
-React用の5173、API用の5000はVS Codeのポート転送対象。アプリ自体はまだなく、この設定はサーバーを起動しない。
+React用の5173、API用の5000はVS Codeのポート転送対象。この設定だけではサーバーは起動しない。`forwardPorts`はVS Codeの転送設定であり、Docker Composeによるホストポートの公開ではない。
+
+## アプリの起動
+
+Dev Container内で、APIの接続先を設定する。次の値はコンテナ内の架空データ用開発DB専用。
+
+```bash
+export ConnectionStrings__Saas='Host=db;Port=5432;Database=saas_development;Username=saas_dev;Password=local_dev_only'
+export ASPNETCORE_ENVIRONMENT=Development
+dotnet run --project src/api -- migrate
+dotnet run --project src/api -- seed
+ASPNETCORE_URLS=http://0.0.0.0:5000 dotnet run --project src/api --no-launch-profile
+```
+
+別のターミナルでWebを起動する。
+
+```bash
+npm ci --prefix src/web
+npm run dev --prefix src/web
+```
+
+WebとAPIはコンテナ内の全インターフェースで待ち受ける。VS Codeの**ポート**タブで転送先を確認し、ホストのブラウザーで `http://localhost:5173` を開く。APIのOpenAPI文書は転送された `http://localhost:5000/openapi/v1.json`。ホスト側のポートが競合する場合は、ポートタブに表示された転送先を使用する。Webは同一オリジンの `/api` をコンテナ内のAPIへ転送する。別のWeb URLを使う場合はAPIの `Demo__Origin` を実際のオリジンに合わせる。`0.0.0.0`自体はブラウザーで開くアドレスではない。模擬ログイン・疑似実績はDevelopment限定であり、信頼できる開発環境でのみ利用し、外部公開しない。
+
+マイグレーションとseedは別コマンド。seedは開発環境でのみ実行でき、架空データを追加する。旧seedの未変更のコード・名称は新しい表記へ更新するが、手入力で変更済みの値や確定請求は上書きしない。起動済みの開発環境にも `seed` だけを再実行できる。
+
+- 空のDBでは顧客13社・テナント21件・受注35件・確定請求9件を用意する。ダッシュボードでは開設待ち、管理者設定待ち、一部有効化などを確認できる。
+- `kohaku-hq`（琥珀デザイン工房 本社）では、初回投入時点の直近の利用実績と過去月の確定請求を見られる。当月・過去月は日本時間で判断する。
+- `hokusei-hq` は従来どおり2026年11月の計算例。税抜36,750円・消費税3,675円・税込40,425円をプレビューし、月が終了していれば手動で締められる。デモを一からやり直す場合は別の空DBを使い、開発DBのボリュームは削除しない。
+
+### 検証コマンド
+
+```bash
+npm run lint --prefix src/web
+npm run build --prefix src/web
+dotnet test tests/api
+dotnet build src/api
+npm run test:e2e:app
+```
+
+実アプリのE2Eは起動済みの開発API・DBを必要としない。一時DBと専用プロセスを起動するため、DockerとChromiumの前提は環境スモークテストと同じ。
+
+[性能目標](requirements.md#7-非機能要件案)の測定は `SAAS_PERFORMANCE=1 npx playwright test tests/e2e/app-performance.spec.js --workers=1` で実行する。独立DBに顧客100件・テナント200件・月間イベント10万件を用意し、ウォームアップ後に一覧ごとの100リクエスト（並行5）と対象テナントの締めを計測する。比較時はホストのCPU・メモリ・実行負荷を揃え、環境差のある測定結果は別に記録する。
 
 ## 開発DB
 
@@ -42,9 +83,11 @@ Host=db;Port=5432;Database=saas_development;Username=saas_dev;Password=local_dev
 
 ## E2EとテストDBの分離
 
-`npm run test:e2e:smoke`はChromiumを起動し、Testcontainersで作成した一時PostgreSQLに接続する**環境確認**であり、未実装のアプリのE2Eテストではない。PostgreSQLはランダムなホストポートを使用し、開発DBの`db`や永続ボリュームには接続しない。テスト成功・失敗時に`finally`でコンテナを停止する。異常終了時はTestcontainersのリソースリーパーが後片付けする。
+`npm run test:e2e:smoke`はChromiumを起動し、Testcontainersで作成した一時PostgreSQLに接続する**環境確認**であり、未実装のアプリのE2Eテストではない。PostgreSQLはランダムなホストポートを使用し、開発DBの`db`や永続ボリュームには接続しない。テスト成功・失敗時に`finally`でコンテナを停止する。異常終了時はTestcontainersのリソースリーパーが後片付けする。GitHub Actionsでも同じ環境確認を実行する設定を用意するが、GitHub上の実行結果は別途確認する。
 
-実際のアプリを実装する際は、次の契約を満たすE2E fixtureを追加する。
+ActionsベースのCopilotエージェント用に`.github/workflows/copilot-setup-steps.yml`を用意する。この設定はデフォルトブランチへの反映後に対象セッションで利用され、cloud sandboxやローカルのFleetには適用されない。セットアップが失敗すると残りの準備がスキップされ、不完全な環境でエージェントが作業を開始し得るため、セッションログと検証結果を確認する。GitHub上の手動実行や実セッションでの確認は、権限・利用条件の確認後に行う。
+
+アプリのE2E fixtureは、次の分離を前提とする。
 
 1. テストごと、または相互干渉しないように独立性を保証したworkerごとに、新しいPostgreSQLコンテナを作る。テスト実行間・並列実行間でDBを共有しない。
 2. 発行されたホスト・ポート・認証情報から接続文字列を組み立て、マイグレーションとテスト専用の決定的なseedを適用する。

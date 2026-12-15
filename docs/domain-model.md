@@ -1,6 +1,6 @@
 # ドメイン・状態モデル
 
-本書は[要件](requirements.md)と[課金仕様](billing.md)の設計案です。
+本書は[要件](requirements.md)と[課金仕様](billing.md)に対応する初期版のドメイン設計です。
 
 ## 1. 用語・エンティティ
 

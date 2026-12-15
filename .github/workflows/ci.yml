@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Playwright and Testcontainers smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Check Docker daemon
+        run: docker info
+      - name: Run environment smoke test
+        run: npm run test:e2e:smoke
+  app:
+    name: Application build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/web/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: npm ci
+      - run: npm ci --prefix src/web
+      - run: npm run lint --prefix src/web
+      - run: npm run build --prefix src/web
+      - run: dotnet test tests/api
+      - run: dotnet build src/api
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:app

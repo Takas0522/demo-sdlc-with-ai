@@ -2,7 +2,8 @@
   "name": "saas-sdlc-development",
   "private": true,
   "scripts": {
-    "test:e2e:smoke": "playwright test tests/e2e/environment.spec.js"
+    "test:e2e:smoke": "playwright test tests/e2e/environment.spec.js",
+    "test:e2e:app": "playwright test tests/e2e/app"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
