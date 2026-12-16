@@ -208,7 +208,8 @@ Copilotの使用量ダッシュボード・APIは組織/Enterprise向けのも�
 | リポジトリ内構成 | Issueの着手前チェック | [手動起動のAgentic Workflow](#e-agentic-workflowによる着手前チェック)を定義済み。認証設定・GitHub上の試行は未実施 |
 | GitHub側で確認後に設定 | Actions許可、Rulesetsまたはブランチ保護、必須チェック、レビュー、Dependabot等 | 管理者・権限・プラン・費用・組織ポリシーを確認する。定義を置いただけでは有効にならない |
 | アプリ実装 | React/.NETのビルド・lint・単体、PostgreSQLを使うアプリE2E | [開発手順](development.md#検証コマンド)を参照。実行していない検証を成功扱いしない |
-| 必要性を測定して検討 | CODEOWNERS、Copilot code review、Agent Merge、merge queue、追加のAgentic Workflows、外部MCP | 利用条件・コスト・権限とレビュー体制を確認し、必要なものだけ別途導入する |
+| リポジトリ内構成 | サービス固有のCopilot Review Instructions / Skill | `.github/` に定義。PR headで手動レビューを試し、指摘の精度を確認する |
+| GitHub側で確認後に設定 | Copilot code reviewの有効化・自動レビュー、CODEOWNERS、Agent Merge、merge queue、追加のAgentic Workflows、外部MCP | 利用条件・コスト・権限とレビュー体制を確認し、必要なものだけ別途導入する |
 | 初期デモ対象外 | 本番認証・配備、決済・会計連携、実サービス提供 | 既存の要件に従い実施しない |
 
 ### 開発用 Instructions と Skills
@@ -222,6 +223,7 @@ Copilotの使用量ダッシュボード・APIは組織/Enterprise向けのも�
 | [`saas-billing-change`](../.github/skills/saas-billing-change/SKILL.md) | 「`/saas-billing-change` を使い、段階課金の境界値と締め済み明細への影響を確認して」 |
 | [`saas-tenant-lifecycle`](../.github/skills/saas-tenant-lifecycle/SKILL.md) | 「`/saas-tenant-lifecycle` を使い、サービス有効化の前提と再送時の契約件数を確認して」 |
 | [`saas-e2e-validation`](../.github/skills/saas-e2e-validation/SKILL.md) | 「`/saas-e2e-validation` を使い、月次締めのPlaywright失敗を切り分けて」 |
+| [`code-review`](../.github/skills/code-review/SKILL.md) | 「`/code-review` を使い、このPRの変更を関連ACと課金・テナント不変条件に照らしてレビューして」 |
 
 設定を変更するときは、Instructionsの対象パスと対象外パス、Skillsのメタデータと参照先、検証コマンドを確認する。対応クライアントでは新しいセッションで、対象ファイルの指示が使われ、上のような依頼で対応するSkillが読み込まれることを確認する。業務ルールと検証手順の正本は `docs/` とし、詳細を設定ファイルに重複して持たせない。
 
