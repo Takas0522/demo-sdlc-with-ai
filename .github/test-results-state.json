@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "commit": "40d5fe3dea5476260f429d1aa7bcf849f3b32967",
+  "commit": "bbd1715da62b2b2a9cb6508fa8f29a282df0c2bb",
   "suites": {
     "web-unit": {
-      "passed": 4,
+      "passed": 10,
       "failed": 0,
       "skipped": 0
     },
     "api-unit": {
-      "passed": 18,
+      "passed": 29,
       "failed": 0,
       "skipped": 0
     },
     "app-e2e": {
-      "passed": 14,
+      "passed": 18,
       "failed": 0,
       "skipped": 1
     },
