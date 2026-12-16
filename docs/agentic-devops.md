@@ -77,7 +77,7 @@ AIが実装する速度だけではなく、**要求を受けてから、安全�
 | P0 | Settings → Code security | Dependabot alerts・security updates等の利用可否を確認し、依存関係更新を小さくPR化 | 機能ごとに可否・料金が異なる |
 | P1 | Settings → Code security | CodeQL/code scanning、dependency review、secret scanning・push protectionを評価・設定 | **非公開**リポジトリでは該当のGitHub Code Security / Secret Protection等の契約を要する機能がある。未契約なら承認済み代替検査を別途選び、同等性を検証 |
 | P1 | Copilot・Actionsの請求設定 | 利用プランと課金方式を確認し、使用量・予算・超過時停止と担当者を決める | AI利用とActions実行の費用を別に追う。個人と組織では設定・課金先が異なる |
-| P1 | Agentsポリシー / Agentic Workflows | 定型的なIssue分類・CI失敗の調査結果を提案させる小規模な試行 | 決定的なビルド・テストは通常Actionsに残す。エージェントに承認・マージ・デプロイ権限を無制限に渡さない |
+| P1 | Agentsポリシー / Agentic Workflows | Issueの実装着手前に不足情報・検証案を提案させる小規模な試行 | 決定的なビルド・テストは通常Actionsに残す。CI失敗時のAutofixはAgent Mergeの別デモで扱う |
 | P2 | Settings → Environments / Actions | 配備先決定後、staging/productionを分離。対象ブランチ・承認・秘密値・OIDCを設計 | 非公開のFreeではenvironment自体に制限。Pro/Teamでもrequired reviewers等は公開リポジトリのみ。利用不可なら権限で制限した手動リリース等の代替を設計 |
 | P2 | アプリ・運用基盤 | feature flagをデフォルトOFFで導入、段階的公開、監視、ロールバック手順 | GitHub標準機能だけでフラグ評価やトラフィック制御が完成するわけではない。DBはexpand/contract等で旧新バージョンを両立 |
 
@@ -89,7 +89,7 @@ GitHub Agentic Workflowsは2026年6月にpublic previewが告知された。Mark
 
 ## 4. 最新機能を使った実演候補
 
-各シナリオは、対象機能が利用可能で、試行の範囲・費用を承認した場合に行う。今は設定・実行していない。
+各シナリオは、対象機能が利用可能で、試行の範囲・費用を承認した場合に行う。着手前チェックはリポジトリ内に定義し、GitHub上での試行は別途行う。
 
 ### A. 仕様から並列実装・レビューまで
 
@@ -114,9 +114,13 @@ GitHub Agentic Workflowsは2026年6月にpublic previewが告知された。Mark
 
 配備先が決まった後に、保護されたデモ環境へ同じビルド成果物を配備し、フラグOFF→限定ON→OFFを試す。DB移行は旧版との互換性を確認し、アプリのロールバックとデータ復旧を別々に手順化する。利用できない承認機能は実現済みと説明しない。
 
-### E. Agentic Workflowによる定期作業
+### E. Agentic Workflowによる着手前チェック
 
-Issueの不足情報やCI失敗の要約を提案として作成し、人が採用を判断する。対象リポジトリ・トリガー・書込み先・実行回数・予算を限定し、異常なループや重複Issueを停止できるようにする。
+1. [ワークフロー定義](../.github/workflows/issue-readiness.md)と[生成済みのロックファイル](../.github/workflows/issue-readiness.lock.yml)を既定ブランチに反映する。個人所有リポジトリでは利用条件・費用を確認し、Copilot推論用に `COPILOT_GITHUB_TOKEN` をActionsシークレットに設定する。[公式の認証手順](https://github.github.com/gh-aw/reference/auth/#copilot_github_token)に従い、トークンはソースに保存しない。
+2. 実装着手前の開いているIssueに、リポジトリの書込み権限を持つ担当者が `/issue-readiness` を新規コメントとして投稿する。Agentic WorkflowはIssueと仕様を読み、起点Issueにだけ提案コメントを最大1件書く。Issueの編集・担当や状態変更・実装は行わない。
+3. 人が関連AC、未決事項、受入条件、検証案を確認し、合意した内容をIssue本文に反映してから実装を委任する。CI失敗時のAutofixは[Bの復旧デモ](#b-ci失敗からの復旧)に分ける。
+
+定義を変更した場合は、生成ファイルを手で編集せず `gh aw compile issue-readiness --strict` で再生成する（初回は v1.4.8）。試行時は、受入条件の一部が不足した小さなデモIssueで、提案が不足を指摘し、自動で実装に進まないことを確認する。
 
 ## 5. 測定設計
 
@@ -201,9 +205,10 @@ Copilotの使用量ダッシュボード・APIは組織/Enterprise向けのも�
 | --- | --- | --- |
 | リポジトリ内構成 | Issue・PRテンプレート、Copilot Instructions / Skills | `.github/` に定義。[使い分け](#開発用-instructions-と-skills)を参照 |
 | リポジトリ内構成 | Actionsの環境スモーク、アプリの検証、Copilot setup steps | 環境スモークとアプリのE2Eは別ジョブ・コマンド。GitHub上の実行・対象セッションへの適用は反映後に確認する |
+| リポジトリ内構成 | Issueの着手前チェック | [手動起動のAgentic Workflow](#e-agentic-workflowによる着手前チェック)を定義済み。認証設定・GitHub上の試行は未実施 |
 | GitHub側で確認後に設定 | Actions許可、Rulesetsまたはブランチ保護、必須チェック、レビュー、Dependabot等 | 管理者・権限・プラン・費用・組織ポリシーを確認する。定義を置いただけでは有効にならない |
 | アプリ実装 | React/.NETのビルド・lint・単体、PostgreSQLを使うアプリE2E | [開発手順](development.md#検証コマンド)を参照。実行していない検証を成功扱いしない |
-| 必要性を測定して検討 | CODEOWNERS、Copilot code review、Agent Merge、merge queue、Agentic Workflows、外部MCP | 利用条件・コスト・権限とレビュー体制を確認し、必要なものだけ別途導入する |
+| 必要性を測定して検討 | CODEOWNERS、Copilot code review、Agent Merge、merge queue、追加のAgentic Workflows、外部MCP | 利用条件・コスト・権限とレビュー体制を確認し、必要なものだけ別途導入する |
 | 初期デモ対象外 | 本番認証・配備、決済・会計連携、実サービス提供 | 既存の要件に従い実施しない |
 
 ### 開発用 Instructions と Skills
