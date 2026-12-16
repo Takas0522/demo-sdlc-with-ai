@@ -199,12 +199,26 @@ Copilotの使用量ダッシュボード・APIは組織/Enterprise向けのも�
 
 | 区分 | 対象 | 状態・次の操作 |
 | --- | --- | --- |
-| 今回のリポジトリ内構成 | Issue・PRテンプレート、Copilot向け指示 | `.github/`に定義。次回のIssueとPRで利用する |
+| リポジトリ内構成 | Issue・PRテンプレート、Copilot Instructions / Skills | `.github/` に定義。[使い分け](#開発用-instructions-と-skills)を参照 |
 | リポジトリ内構成 | Actionsの環境スモーク、アプリの検証、Copilot setup steps | 環境スモークとアプリのE2Eは別ジョブ・コマンド。GitHub上の実行・対象セッションへの適用は反映後に確認する |
 | GitHub側で確認後に設定 | Actions許可、Rulesetsまたはブランチ保護、必須チェック、レビュー、Dependabot等 | 管理者・権限・プラン・費用・組織ポリシーを確認する。定義を置いただけでは有効にならない |
 | アプリ実装 | React/.NETのビルド・lint・単体、PostgreSQLを使うアプリE2E | [開発手順](development.md#検証コマンド)を参照。実行していない検証を成功扱いしない |
 | 必要性を測定して検討 | CODEOWNERS、Copilot code review、Agent Merge、merge queue、Agentic Workflows、外部MCP | 利用条件・コスト・権限とレビュー体制を確認し、必要なものだけ別途導入する |
 | 初期デモ対象外 | 本番認証・配備、決済・会計連携、実サービス提供 | 既存の要件に従い実施しない |
+
+### 開発用 Instructions と Skills
+
+[リポジトリ共通の指示](../.github/copilot-instructions.md)には全変更で守るルールを置く。[パス別 Instructions](../.github/instructions/)には React / TypeScript、ASP.NET Core、PostgreSQL、Playwright の規約を置き、`applyTo` の対象ファイルを扱うときに適用する。[クライアント別の対応表](https://docs.github.com/en/copilot/reference/custom-instructions-support)を確認し、自動適用されない環境では対象の指示ファイルを明示して参照する。Copilotアプリでは [`.github/github-app.yml`](../.github/github-app.yml) が共通指示を案内する。アプリが設定の確認を求めた場合は内容をレビューして承認する。
+
+反復する作業手順は [Agent Skills仕様](https://agentskills.io/specification) に沿い、`description` に利用条件を記述する。対応クライアントでは依頼に応じて読み込まれる。明示的に使う場合は、たとえば次のように依頼する。
+
+| Skill | 依頼例 |
+| --- | --- |
+| [`saas-billing-change`](../.github/skills/saas-billing-change/SKILL.md) | 「`/saas-billing-change` を使い、段階課金の境界値と締め済み明細への影響を確認して」 |
+| [`saas-tenant-lifecycle`](../.github/skills/saas-tenant-lifecycle/SKILL.md) | 「`/saas-tenant-lifecycle` を使い、サービス有効化の前提と再送時の契約件数を確認して」 |
+| [`saas-e2e-validation`](../.github/skills/saas-e2e-validation/SKILL.md) | 「`/saas-e2e-validation` を使い、月次締めのPlaywright失敗を切り分けて」 |
+
+設定を変更するときは、Instructionsの対象パスと対象外パス、Skillsのメタデータと参照先、検証コマンドを確認する。対応クライアントでは新しいセッションで、対象ファイルの指示が使われ、上のような依頼で対応するSkillが読み込まれることを確認する。業務ルールと検証手順の正本は `docs/` とし、詳細を設定ファイルに重複して持たせない。
 
 ### 次回の作業手順
 
