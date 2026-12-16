@@ -93,18 +93,18 @@ python .github/scripts/formal_check.py --write-vectors
 
 **Specification diff review** は、別の信頼されたワークフローからPRのheadコミットへcommit statusを書き込む。モデル・実装・テスト・業務仕様文書に加え、`.github/`全体とルートの`Directory.Build.props`・`Directory.Build.targets`を保護対象とし、検査自身の削除・改名・弱化や、MSBuild設定による適合テストの除外も差分確認の対象にする。
 
-保護対象の変更があるready状態のPRでは、作成者以外のwrite/maintain/admin権限のレビュアーが対象headの差分を確認後、**PRの通常コメント**として次を投稿する。`<...>`を実際の40桁または64桁の完全なhead SHAに置換する。
+保護対象の変更があるready状態のPRでは、作成者以外のwrite/maintain/admin権限のレビュアーが対象headとbaseの差分を確認後、**PRの通常コメント**として次を投稿する。SHAは実際の40桁または64桁の完全な値、baseブランチは`feature/init`などの正確な名前に置換する。現在の値は `gh pr view <PR番号> --json headRefOid,baseRefOid,baseRefName` で取得できる。
 
 ```text
-/spec-review <完全なhead SHA>
+/spec-review <完全なhead SHA> <完全なbase SHA> <baseブランチ名>
 ```
 
-これはGitHubのApproveレビューとは別の、仕様の弱化に関する明示的な確認記録。確認事項は、ACとの対応、命題・仮定の変更、拒否条件、正常到達性、削除したシナリオ、適合ケースの減少、CI・公理監査の弱化、形式化対象外への影響。本文のチェックボックスやラベルだけで合格にはしない。Bot・自己確認・古いSHA・read/triage権限では通らない。追加コミットには新しいSHAでの確認が必要。
+これはGitHubのApproveレビューとは別の、仕様の弱化に関する明示的な確認記録。確認事項は、ACとの対応、命題・仮定の変更、拒否条件、正常到達性、削除したシナリオ、適合ケースの減少、CI・公理監査の弱化、形式化対象外への影響。本文のチェックボックスやラベルだけで合格にはしない。Bot・自己確認・古いSHA・read/triage権限では通らない。headへの追加コミット、baseの更新、baseブランチの変更後は、現在の3値で新しい確認が必要。head SHAだけの旧形式は受け付けず、同じheadでも別のbaseへの確認流用を拒否する。
 
 取り消す場合は同じレビュアーが次を投稿する。確認コメントの削除・内容変更でも再判定する。同一レビュアーの最新の有効な指示を採用し、別の独立レビュアーの確認が残っていれば有効とする。
 
 ```text
-/spec-review-revoke <完全なhead SHA>
+/spec-review-revoke <完全なhead SHA> <完全なbase SHA> <baseブランチ名>
 ```
 
 `pull_request_target`とPRの`issue_comment`イベントで再判定する。`pull_request_target`ではbaseコミット、コメントイベントではデフォルトブランチのコードだけをcheckoutし、**PR-headのコード・ローカルAction・依存インストール・ビルドは実行しない**。トークン権限はAPI読取りとcommit status書込みに限定する。外部PRのコードに書込みトークンを渡さない。GitHub API取得失敗・ファイル一覧欠落・上限超過は合格扱いにしない。

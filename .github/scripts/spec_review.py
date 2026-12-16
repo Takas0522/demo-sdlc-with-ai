@@ -1,4 +1,4 @@
-"""Trusted-base gate for explicit, current-head specification diff review."""
+"""Trusted-base gate for explicit, current head/base specification diff review."""
 
 import json
 import os
@@ -16,7 +16,10 @@ PROTECTED_FILES = {
     "package.json", "package-lock.json", "playwright.config.js",
     "Directory.Build.props", "Directory.Build.targets",
 }
-COMMAND = re.compile(r"/spec-review(?P<revoke>-revoke)? (?P<sha>[0-9a-f]{40}|[0-9a-f]{64})")
+COMMAND = re.compile(
+    r"/spec-review(?P<revoke>-revoke)? (?P<sha>[0-9a-f]{40}|[0-9a-f]{64}) "
+    r"(?P<base_sha>[0-9a-f]{40}|[0-9a-f]{64}) (?P<base_ref>\S+)"
+)
 
 
 def protected_changes(files):
@@ -28,14 +31,14 @@ def protected_changes(files):
     })
 
 
-def attesting_reviewers(comments, sha, author):
+def attesting_reviewers(comments, sha, base_sha, base_ref, author):
     decisions = {}
     for comment in sorted(comments, key=lambda item: (item["updated_at"], item["id"])):
         user = comment["user"]
         if user["type"] != "User" or user["login"].casefold() == author.casefold():
             continue
         command = COMMAND.fullmatch(comment["body"].strip())
-        if command and command["sha"] == sha:
+        if command and (command["sha"], command["base_sha"], command["base_ref"]) == (sha, base_sha, base_ref):
             decisions[user["login"]] = command["revoke"] is None
     return sorted(login for login, approved in decisions.items() if approved)
 
@@ -83,12 +86,17 @@ def evaluate(github, pr, files, comments):
         return "No protected specification or implementation changes.", changes
     if pr["draft"]:
         raise ValueError("Protected changes need a ready PR and independent specification diff review.")
-    reviewers = attesting_reviewers(comments, pr["head"]["sha"], pr["user"]["login"])
+    reviewers = attesting_reviewers(
+        comments, pr["head"]["sha"], pr["base"]["sha"], pr["base"]["ref"], pr["user"]["login"],
+    )
     for login in reviewers:
         permission = github.request(f"collaborators/{quote(login, safe='')}/permission")["permission"]
         if permission in {"write", "maintain", "admin"}:
-            return f"Current-head specification diff attested by {login}.", changes
-    raise ValueError("Independent write/maintain/admin reviewer must comment: /spec-review <current full head SHA>")
+            return f"Current head/base specification diff attested by {login}.", changes
+    raise ValueError(
+        "Independent write/maintain/admin reviewer must comment: "
+        "/spec-review <current full head SHA> <current full base SHA> <current base branch>"
+    )
 
 
 def main():
@@ -104,7 +112,7 @@ def main():
     if pr["state"] != "open" or pr["base"]["repo"]["full_name"] != github.repository:
         return
     sha = pr["head"]["sha"]
-    github.status(sha, "pending", "Checking protected changes and current-head review.")
+    github.status(sha, "pending", "Checking protected changes and current head/base review.")
     try:
         if pr["changed_files"] > 3000:
             raise ValueError("GitHub file-list limit exceeded; split the PR before specification review.")
@@ -114,7 +122,9 @@ def main():
         comments = github.pages(f"issues/{number}/comments")
         message, changes = evaluate(github, pr, files, comments)
         latest = github.request(f"pulls/{number}")
-        if (latest["head"]["sha"], latest["base"]["sha"]) != (sha, pr["base"]["sha"]):
+        if (latest["head"]["sha"], latest["base"]["sha"], latest["base"]["ref"]) != (
+            sha, pr["base"]["sha"], pr["base"]["ref"],
+        ):
             raise ValueError("PR head or base changed during review; rerun the gate.")
         github.status(sha, "success", message[:140])
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
