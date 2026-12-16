@@ -101,6 +101,8 @@ ActionsベースのCopilotエージェント用に`.github/workflows/copilot-set
 
 Playwrightのnpm依存とDockerfile内の`PLAYWRIGHT_VERSION`は同じ版に保つ。更新時は両方を更新し、lockfileを再生成してDev Containerをリビルドする。
 
+コミットするlockfileの取得先は `https://registry.npmjs.org/` に揃え、特定環境のミラーURLを固定しない。ローカルでパッケージプロキシを使う場合はnpmの `registry` 設定で指定する。依存更新後は、プロキシ経由の `npm ci` が成功することと、lockfileにミラーURLが混入していないことを確認する。GitHub Actionsからの取得はCIでも別途確認する。
+
 ## 参考
 
 - [Playwright: Browsers](https://playwright.dev/docs/browsers)

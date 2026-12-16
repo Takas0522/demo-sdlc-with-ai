@@ -1,6 +1,6 @@
 FROM mcr.microsoft.com/devcontainers/javascript-node:24-bookworm
 
-ARG PLAYWRIGHT_VERSION=1.66.0
+ARG PLAYWRIGHT_VERSION=1.65.2
 ARG COPILOT_VERSION=1.0.126
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

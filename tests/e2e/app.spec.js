@@ -103,6 +103,7 @@ test("browser opens a fresh tenant and activates a confirmed order", async ({ ap
   await page.getByLabel("テナントコード").fill("e2e-browser");
   await page.getByLabel("テナント名").fill("ブラウザー検証テナント");
   await page.getByRole("button", { name: "テナントを作成" }).click();
+  await expect(page.getByRole("heading", { name: "ブラウザー検証テナント", exact: true })).toBeVisible();
 
   await openOrder();
   await page.getByRole("combobox", { name: "テナント", exact: true }).selectOption({ label: "ブラウザー検証テナント (e2e-browser)" });
@@ -113,6 +114,7 @@ test("browser opens a fresh tenant and activates a confirmed order", async ({ ap
 
   await page.getByRole("link", { name: "ブラウザー検証テナント", exact: true }).click();
   await page.getByRole("button", { name: "テナントをアクティベーション" }).click();
+  await expect(page.getByText("テナントをアクティベーションしました。", { exact: true })).toBeVisible();
   await openOrder();
   await expect(activation).toBeDisabled();
   await expect(page.getByText("有効なテナント管理者を設定してください。")).toBeVisible();
@@ -182,6 +184,8 @@ test("workspace scrolls independently while navigation and header stay in place"
     await expect(page.locator(".site-footer")).toBeInViewport();
     await page.getByRole("link", { name: "顧客", exact: true }).click();
     await expect(page.getByRole("heading", { name: "顧客一覧" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "顧客", exact: true })).toBeVisible();
+    await expect(page.locator("main")).toBeFocused();
     await expect.poll(() => workspace.evaluate(element => element.scrollTop)).toBeLessThan(48);
   }
   await page.setViewportSize({ width: 375, height: 300 });

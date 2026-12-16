@@ -13,7 +13,6 @@ const apiDll = resolve(root, "src/api/bin/Debug/net10.0/Saas.Api.dll");
 const webDirectory = resolve(root, "src/web");
 const host = "127.0.0.1";
 const dynamicApiUrl = `http://${host}:0`;
-const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
 /** @param {string} name @param {string} command @param {string[]} args @param {import("node:child_process").SpawnOptions} options */
 function startProcess(name, command, args, options) {
@@ -66,7 +65,7 @@ function startProcess(name, command, args, options) {
     async stop() {
       signal("SIGTERM");
       await Promise.race([closed, delay(3_000, undefined, { ref: false })]);
-      // npm starts Vite in a child; clean up the whole process group even if npm already exited.
+      // Clean up the whole process group even if its parent already exited.
       signal("SIGKILL");
       if (await Promise.race([closed, delay(3_000, "timeout", { ref: false })]) === "timeout") {
         throw new Error(`Could not stop ${name}:\n${diagnostic()}`);
@@ -154,8 +153,8 @@ const test = base.extend({
       await api.waitFor(async () => (await readyStatus(`${apiUrl}/health/ready`))?.status === "ready" ? true : undefined);
 
       await web.release();
-      const vite = startProcess("Vite", npm, [
-        "exec", "--no", "--", "vite", "--host", host, "--port", String(web.port), "--strictPort",
+      const vite = startProcess("Vite", process.execPath, [
+        resolve(webDirectory, "node_modules/vite/bin/vite.js"), "--host", host, "--port", String(web.port), "--strictPort",
       ], { cwd: webDirectory, env: { ...process.env, API_PROXY_TARGET: apiUrl } });
       cleanup.push(vite.stop);
       await vite.waitFor(async () => {
