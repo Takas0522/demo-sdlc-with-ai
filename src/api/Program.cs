@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Dapper;
 using Microsoft.AspNetCore.Authentication;
@@ -138,14 +139,29 @@ if (app.Environment.IsDevelopment())
 api.MapSales();
 api.MapCatalog();
 api.MapBilling(app.Environment.IsDevelopment());
-api.MapGet("/audit-logs", async (Db db, int? page, int? pageSize, CancellationToken ct) =>
+api.MapGet("/audit-logs", async (Db db, int? page, int? pageSize, string? correlationId, string? actor,
+    string? startDate, string? endDate, CancellationToken ct) =>
 {
     var (skip, take) = Db.Paging(page, pageSize);
+    var start = AuditDate(startDate);
+    var end = AuditDate(endDate);
+    if (start > end)
+        throw Rule.Bad("invalid_request", "終了日は開始日以降にしてください。");
+    DateTimeOffset? from = start is { } first ? Clock.Start(first) : null;
+    DateTimeOffset? to = end is { } last
+        ? last == DateOnly.MaxValue ? Clock.Start(last).AddDays(1) : Clock.Start(last.AddDays(1))
+        : null;
     await using var connection = await db.Open(ct);
-    var rows = await connection.QueryAsync<AuditRow>("""
+    var rows = await connection.QueryAsync<AuditRow>(new CommandDefinition("""
         SELECT id,actor,operation,entity,entity_id,occurred_at,before_data,after_data,correlation_id
-        FROM audit_logs ORDER BY occurred_at DESC,id LIMIT @Take OFFSET @Skip
-        """, new { Take = take, Skip = skip });
+        FROM audit_logs
+        WHERE (@CorrelationId IS NULL OR correlation_id = @CorrelationId)
+          AND (@Actor IS NULL OR actor = @Actor)
+          AND (@From IS NULL OR occurred_at >= @From)
+          AND (@To IS NULL OR occurred_at < @To)
+        ORDER BY occurred_at DESC,id LIMIT @Take OFFSET @Skip
+        """, new { CorrelationId = correlationId, Actor = actor, From = from, To = to, Take = take, Skip = skip },
+        cancellationToken: ct));
     return Results.Ok(rows.Select(row => new
     {
         row.Id, row.Actor, row.Operation, row.Entity, row.EntityId, row.OccurredAt, row.CorrelationId,
@@ -155,6 +171,11 @@ api.MapGet("/audit-logs", async (Db db, int? page, int? pageSize, CancellationTo
 }).RequireAuthorization("Admin");
 
 app.Run();
+
+static DateOnly? AuditDate(string? value) =>
+    value is null ? null :
+    DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+        ? date : throw Rule.Bad("invalid_request", "日付はYYYY-MM-DD形式で指定してください。");
 
 static object Session(ClaimsPrincipal user) => new
 {
