@@ -127,7 +127,8 @@ function App() {
             </div>}
           </div>
         </header>
-        <div className="workspace" ref={workspace}>
+        {/* Do not carry an in-flight keyboard scroll into the next route. */}
+        <div className="workspace" key={route.hash} ref={workspace}>
           <main className="content" ref={main} tabIndex={-1}>
             {!session && !error && <p role="status">セッションを確認中…</p>}
             {!session && Boolean(error) && <ErrorNotice error={error} retry={() => { setError(undefined); reload(key => key + 1); }} />}
