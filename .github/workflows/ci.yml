@@ -30,7 +30,9 @@ jobs:
           use-mathlib-cache: "false"
       - name: Check proofs, import coverage and generated vectors
         id: lean-spec
-        run: python3 .github/scripts/formal_check.py
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_formal_check.py'
+          python3 .github/scripts/formal_check.py
       - name: Verify broken specifications are rejected
         id: lean-negative
         run: python3 .github/scripts/formal_negative.py

@@ -3,7 +3,6 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 
@@ -14,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FORMAL = ROOT / "formal"
 
 
-def check_imports(directory):
+def check_imports(directory, audit_output):
     sources = {
         ".".join(path.relative_to(directory).with_suffix("").parts)
         for path in directory.rglob("*.lean")
@@ -25,11 +24,17 @@ def check_imports(directory):
     }
     if any(not module.startswith("Saas.") for module in sources):
         raise ValueError("Model modules must be under formal/Saas so the axiom audit includes them.")
-    imports = set(re.findall(
-        r"^import\s+(\S+)\s*$",
-        (directory / "Saas.lean").read_text(encoding="utf-8"),
-        re.MULTILINE,
-    ))
+    records = [
+        line.removeprefix("SAAS_MODULES=")
+        for line in audit_output.splitlines()
+        if line.startswith("SAAS_MODULES=")
+    ]
+    if len(records) != 1:
+        raise ValueError("Expected one module inventory from the Lean axiom audit.")
+    modules = json.loads(records[0])
+    if not isinstance(modules, list) or not all(isinstance(module, str) for module in modules):
+        raise ValueError("Invalid module inventory from the Lean axiom audit.")
+    imports = {module for module in modules if module.startswith("Saas.")}
     if sources != imports:
         raise ValueError(f"Saas.lean must import every model module: missing={sources - imports}, extra={imports - sources}")
 
@@ -49,13 +54,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write-vectors", action="store_true", help="Regenerate the reviewed conformance fixture.")
     args = parser.parse_args()
-    with FormalReport("lean-spec", ["model-imports", "lean-build", "axiom-audit", "conformance-vectors"]) as report:
-        with report.case("model-imports"):
-            check_imports(FORMAL)
+    with FormalReport("lean-spec", ["lean-build", "axiom-audit", "model-imports", "conformance-vectors"]) as report:
         with report.case("lean-build"):
             print(run("lake", "build"), end="")
         with report.case("axiom-audit"):
-            print(run("lake", "env", "lean", "-DwarningAsError=true", "Audit.lean"), end="")
+            audit_output = run("lake", "env", "lean", "-DwarningAsError=true", "Audit.lean")
+            print(audit_output, end="")
+        with report.case("model-imports"):
+            check_imports(FORMAL, audit_output)
         with report.case("conformance-vectors"):
             generated = json.loads(run("lake", "exe", "conformance"))
             fixture = FORMAL / "conformance.json"

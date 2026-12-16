@@ -40,3 +40,6 @@ run_cmd do
   if checked == 0 then
     throwError "No Saas declarations were audited"
   logInfo m!"Audited {checked} Saas declarations"
+  let modules := env.header.moduleNames.filter fun name => (`Saas).isPrefixOf name
+  let modules := Json.arr <| modules.map fun name => toJson name.toString
+  IO.println s!"SAAS_MODULES={modules.compress}"
