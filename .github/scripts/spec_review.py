@@ -22,6 +22,10 @@ COMMAND = re.compile(
 )
 
 
+class ReviewRequired(ValueError):
+    pass
+
+
 def protected_changes(files):
     return sorted({
         path
@@ -90,7 +94,7 @@ def evaluate(github, pr, files, comments, *, allow_owner_self_review=False):
     if not changes:
         return "No protected specification or implementation changes.", changes
     if pr["draft"]:
-        raise ValueError("Protected changes need a ready PR and explicit specification diff review.")
+        raise ReviewRequired("Protected changes need a ready PR and explicit specification diff review.")
     owner = github.repository.split("/")[0] if allow_owner_self_review else None
     reviewers = attesting_reviewers(
         comments, pr["head"]["sha"], pr["base"]["sha"], pr["base"]["ref"], pr["user"]["login"],
@@ -106,7 +110,7 @@ def evaluate(github, pr, files, comments, *, allow_owner_self_review=False):
         "Write/maintain/admin reviewer (repository owner self-review allowed in solo-demo mode)"
         if allow_owner_self_review else "Independent write/maintain/admin reviewer"
     )
-    raise ValueError(
+    raise ReviewRequired(
         f"{reviewer} must comment: "
         "/spec-review <current full head SHA> <current full base SHA> <current base branch>"
     )
@@ -130,6 +134,7 @@ def evaluate_head(github, sha, prs, *, allow_owner_self_review=False):
     try:
         messages = []
         identities = []
+        rejections = []
         for listed in prs:
             number = listed["number"]
             pr = github.request(f"pulls/{number}")
@@ -141,14 +146,19 @@ def evaluate_head(github, sha, prs, *, allow_owner_self_review=False):
             if len(files) != pr["changed_files"]:
                 raise ValueError("PR file list is incomplete or changed during review; rerun the gate.")
             comments = github.pages(f"issues/{number}/comments")
-            message, changes = evaluate(
-                github, pr, files, comments, allow_owner_self_review=allow_owner_self_review,
-            )
-            messages.append(f"PR #{number}: {message} Protected changed files: {len(changes)}.")
+            try:
+                message, changes = evaluate(
+                    github, pr, files, comments, allow_owner_self_review=allow_owner_self_review,
+                )
+                messages.append(f"PR #{number}: {message} Protected changed files: {len(changes)}.")
+            except ReviewRequired as error:
+                rejections.append(f"PR #{number}: {error}")
             identities.append(review_identity(pr))
         latest = [review_identity(pr) for pr in open_prs(github) if pr["head"]["sha"] == sha]
         if sorted(latest) != sorted(identities):
             raise ValueError("Open PR set, head, base, or review state changed during review; rerun the gate.")
+        if rejections:
+            raise ReviewRequired("\n".join(rejections))
         github.status(sha, "success", f"All {len(prs)} open PR(s) sharing this head meet specification review.")
         message = "\n\n".join(messages)
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -170,6 +180,17 @@ def main():
     allow_owner_self_review = os.environ.get("SPEC_REVIEW_ALLOW_OWNER_SELF_REVIEW") == "true"
     prs = open_prs(github)
     heads = sorted({pr["head"]["sha"] for pr in prs})
+    event_name = os.environ["GITHUB_EVENT_NAME"]
+    event_number = (
+        event["issue"]["number"] if event_name == "issue_comment"
+        else event.get("number") if event_name == "pull_request_target"
+        else None
+    )
+    event_heads = {pr["head"]["sha"] for pr in prs if pr["number"] == event_number}
+    if event_name == "pull_request_target" and "pull_request" in event:
+        event_heads.add(event["pull_request"]["head"]["sha"])
+    if event_name == "issue_comment" and not event_heads:
+        event_heads.add(github.request(f"pulls/{event_number}")["head"]["sha"])
     for sha in heads:
         github.status(sha, "pending", "Checking every open PR sharing this head and its current base.")
     failures = []
@@ -180,6 +201,9 @@ def main():
                 github, sha, [pr for pr in prs if pr["head"]["sha"] == sha],
                 allow_owner_self_review=allow_owner_self_review,
             )
+        except ReviewRequired as error:
+            if event_number is None or sha in event_heads:
+                failures.append(f"{sha}: {error}")
         except (ValueError, RuntimeError, URLError, TimeoutError) as error:
             failures.append(f"{sha}: {error}")
     if failures:

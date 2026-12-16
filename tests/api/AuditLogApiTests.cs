@@ -46,6 +46,17 @@ public sealed class AuditLogApiTests(AuditLogApiFixture app) : IClassFixture<Aud
     }
 
     [Fact]
+    public async Task HistoricalJstMidnightGapUsesTheFirstInstantOfTheDay()
+    {
+        using var client = await app.Login("Admin");
+        const string prefix = "?actor=historical";
+        Assert.Equal(new[] { "after-gap" },
+            (await Rows(client, prefix + "&startDate=1948-05-02")).Select(Operation));
+        Assert.Equal(new[] { "before-gap" },
+            (await Rows(client, prefix + "&endDate=1948-05-01")).Select(Operation));
+    }
+
+    [Fact]
     public async Task DateRangeSupportsRepresentableExtremes()
     {
         using var client = await app.Login("Admin");
@@ -149,6 +160,8 @@ public sealed class AuditLogApiFixture : IAsyncLifetime
             await Insert(206, "extremes", "earliest", "0001-01-01T00:00:00.0000000+00:00", "extremes");
             await Insert(207, "extremes", "latest-in-day", "9999-12-31T14:59:59.9999999+00:00", "extremes");
             await Insert(208, "extremes", "after-latest", "9999-12-31T15:00:00.0000000+00:00", "extremes");
+            await Insert(209, "historical", "before-gap", "1948-05-01T14:59:59.9999999+00:00", "historical");
+            await Insert(210, "historical", "after-gap", "1948-05-01T15:00:00.0000000+00:00", "historical");
         }
 
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name

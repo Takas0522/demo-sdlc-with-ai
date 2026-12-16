@@ -334,6 +334,56 @@ class SpecificationReviewTests(unittest.TestCase):
             (SHA, "pending"), (other_sha, "pending"), (SHA, "failure"), (other_sha, "success"),
         ], [call.args[:2] for call in github.status.call_args_list])
 
+    def test_pr_events_ignore_unrelated_missing_reviews_only_for_job_result(self):
+        other_sha = "b" * 40
+        for event_name, payload in [
+            ("issue_comment", {"issue": {"number": 42, "pull_request": {}}}),
+            ("pull_request_target", {"number": 42}),
+        ]:
+            with self.subTest(event=event_name):
+                github = self.github_for_prs([self.pr(), self.pr(number=43, sha=other_sha)], {
+                    42: [comment()],
+                })
+                self.run_event(github, event_name, payload)
+                self.assertEqual([
+                    (SHA, "pending"), (other_sha, "pending"), (SHA, "success"), (other_sha, "failure"),
+                ], [call.args[:2] for call in github.status.call_args_list])
+
+    def test_unrelated_verification_error_still_fails_pr_event(self):
+        other_sha = "b" * 40
+        github = self.github_for_prs([self.pr(), self.pr(number=43, sha=other_sha, changed_files=2)], {
+            42: [comment()],
+        })
+        with self.assertRaisesRegex(RuntimeError, "file list is incomplete"):
+            self.run_event(github, "issue_comment", {"issue": {"number": 42, "pull_request": {}}})
+        self.assertEqual("failure", github.status.call_args.args[1])
+
+    def test_unrelated_rejection_does_not_hide_shared_head_verification_error(self):
+        other_sha = "b" * 40
+        github = self.github_for_prs([
+            self.pr(), self.pr(number=43, sha=other_sha),
+            self.pr(number=44, sha=other_sha, changed_files=2),
+        ], {42: [comment()]})
+        with self.assertRaisesRegex(RuntimeError, "file list is incomplete"):
+            self.run_event(github, "issue_comment", {"issue": {"number": 42, "pull_request": {}}})
+        self.assertEqual((other_sha, "failure"), github.status.call_args.args[:2])
+
+    def test_closed_pr_event_still_checks_open_prs_sharing_its_head(self):
+        github = self.github_for_prs([self.pr(number=43)], {})
+        with self.assertRaisesRegex(RuntimeError, "Independent"):
+            self.run_event(github, "pull_request_target", {
+                "number": 42, "pull_request": {"head": {"sha": SHA}},
+            })
+        self.assertEqual("failure", github.status.call_args.args[1])
+
+    def test_closed_pr_comment_checks_open_prs_sharing_its_head(self):
+        github = self.github_for_prs([self.pr(number=43)], {})
+        request = github.request.side_effect
+        github.request.side_effect = lambda path: self.pr() if path == "pulls/42" else request(path)
+        with self.assertRaisesRegex(RuntimeError, "Independent"):
+            self.run_event(github, "issue_comment", {"issue": {"number": 42, "pull_request": {}}})
+        self.assertEqual("failure", github.status.call_args.args[1])
+
     def test_base_push_rechecks_all_independent_heads(self):
         other_sha = "b" * 40
         github = self.github_for_prs([self.pr(), self.pr(number=43, sha=other_sha)], {
