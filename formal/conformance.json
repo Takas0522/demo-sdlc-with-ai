@@ -1,0 +1,1566 @@
+{
+  "users": [
+    {
+      "ids": [],
+      "expectedCount": 0
+    },
+    {
+      "ids": [
+        "a"
+      ],
+      "expectedCount": 1
+    },
+    {
+      "ids": [
+        "a",
+        "a",
+        "a"
+      ],
+      "expectedCount": 1
+    },
+    {
+      "ids": [
+        "a",
+        "A",
+        "b",
+        "a"
+      ],
+      "expectedCount": 3
+    }
+  ],
+  "schemaVersion": 1,
+  "invoices": [
+    {
+      "total": 0,
+      "tax": 0,
+      "subtotal": 0,
+      "lines": []
+    },
+    {
+      "total": 24,
+      "tax": 2,
+      "subtotal": 22,
+      "lines": [
+        5,
+        17
+      ]
+    },
+    {
+      "total": 40425,
+      "tax": 3675,
+      "subtotal": 36750,
+      "lines": [
+        12000,
+        21750,
+        2400,
+        600
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "quantity": 0,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 2,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 99,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 100,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 101,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 199,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 200,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 201,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 999,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1000,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1001,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 9999,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 10000,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 10001,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 12500,
+      "price": {
+        "unitCents": 0,
+        "tiers": [],
+        "method": "Fixed",
+        "blockSize": 1,
+        "baseCents": 1200000
+      },
+      "expectedYen": 12000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 0,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 2,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 99,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 100,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 101,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 199,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 200,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 201,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 999,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1000,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1001,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 2,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 9999,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 17998,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 10000,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 18000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 10001,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 18001,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 12500,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1000,
+            "unitCents": 0
+          },
+          {
+            "upTo": 10000,
+            "unitCents": 200
+          },
+          {
+            "upTo": null,
+            "unitCents": 150
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 21750,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 0,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 800,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 2,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 1600,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 99,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 79200,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 100,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 80000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 101,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 80800,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 199,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 159200,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 200,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 160000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 201,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 160800,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 999,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 799200,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1000,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 800000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1001,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 800800,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 9999,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 7999200,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 10000,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 8000000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 10001,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 8000800,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 12500,
+      "price": {
+        "unitCents": 80000,
+        "tiers": [],
+        "method": "UniqueUser",
+        "blockSize": 1,
+        "baseCents": 0
+      },
+      "expectedYen": 10000000,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 0,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 0,
+      "expectedBlocks": 0
+    },
+    {
+      "quantity": 1,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 200,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 2,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 200,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 99,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 200,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 100,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 200,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 101,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 400,
+      "expectedBlocks": 2
+    },
+    {
+      "quantity": 199,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 400,
+      "expectedBlocks": 2
+    },
+    {
+      "quantity": 200,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 400,
+      "expectedBlocks": 2
+    },
+    {
+      "quantity": 201,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 600,
+      "expectedBlocks": 3
+    },
+    {
+      "quantity": 999,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 2000,
+      "expectedBlocks": 10
+    },
+    {
+      "quantity": 1000,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 2000,
+      "expectedBlocks": 10
+    },
+    {
+      "quantity": 1001,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 2200,
+      "expectedBlocks": 11
+    },
+    {
+      "quantity": 9999,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 20000,
+      "expectedBlocks": 100
+    },
+    {
+      "quantity": 10000,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 20000,
+      "expectedBlocks": 100
+    },
+    {
+      "quantity": 10001,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 20200,
+      "expectedBlocks": 101
+    },
+    {
+      "quantity": 12500,
+      "price": {
+        "unitCents": 20000,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 100,
+        "baseCents": 0
+      },
+      "expectedYen": 25000,
+      "expectedBlocks": 125
+    },
+    {
+      "quantity": 0,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 10,
+      "expectedBlocks": 0
+    },
+    {
+      "quantity": 1,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 360,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 2,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 360,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 99,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 360,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 100,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 360,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 101,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 360,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 199,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 360,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 200,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 360,
+      "expectedBlocks": 1
+    },
+    {
+      "quantity": 201,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 711,
+      "expectedBlocks": 2
+    },
+    {
+      "quantity": 999,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 1761,
+      "expectedBlocks": 5
+    },
+    {
+      "quantity": 1000,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 1761,
+      "expectedBlocks": 5
+    },
+    {
+      "quantity": 1001,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 2112,
+      "expectedBlocks": 6
+    },
+    {
+      "quantity": 9999,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 17523,
+      "expectedBlocks": 50
+    },
+    {
+      "quantity": 10000,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 17523,
+      "expectedBlocks": 50
+    },
+    {
+      "quantity": 10001,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 17873,
+      "expectedBlocks": 51
+    },
+    {
+      "quantity": 12500,
+      "price": {
+        "unitCents": 35025,
+        "tiers": [],
+        "method": "Block",
+        "blockSize": 200,
+        "baseCents": 1050
+      },
+      "expectedYen": 22076,
+      "expectedBlocks": 63
+    },
+    {
+      "quantity": 0,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 0,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 2,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 1,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 99,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 34,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 100,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 35,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 101,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 35,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 199,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 69,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 200,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 70,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 201,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 70,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 999,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 349,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1000,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 350,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 1001,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 350,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 9999,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 3499,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 10000,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 3500,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 10001,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 3500,
+      "expectedBlocks": null
+    },
+    {
+      "quantity": 12500,
+      "price": {
+        "unitCents": 0,
+        "tiers": [
+          {
+            "upTo": 1,
+            "unitCents": 35
+          },
+          {
+            "upTo": null,
+            "unitCents": 35
+          }
+        ],
+        "method": "Tiered",
+        "blockSize": 1,
+        "baseCents": 30
+      },
+      "expectedYen": 4375,
+      "expectedBlocks": null
+    }
+  ]
+}

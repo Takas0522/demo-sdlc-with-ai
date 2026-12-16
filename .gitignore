@@ -1,0 +1,13 @@
+node_modules/
+playwright-report/
+test-results/
+bin/
+obj/
+dist/
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+!.env.example
+.lake/
+__pycache__/

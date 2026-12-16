@@ -1,0 +1,218 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - .github/test-results-state.json
+
+permissions:
+  contents: read
+
+jobs:
+  formal:
+    name: Lean specification and conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tests: ${{ steps.collect.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formal
+          auto-config: "false"
+          build: "false"
+          test: "false"
+          lint: "false"
+          use-mathlib-cache: "false"
+      - name: Check proofs, import coverage and generated vectors
+        id: lean-spec
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_formal_check.py'
+          python3 .github/scripts/formal_check.py
+      - name: Verify broken specifications are rejected
+        id: lean-negative
+        run: python3 .github/scripts/formal_negative.py
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Compare executable Lean specification with C#
+        id: lean-conformance
+        run: dotnet test tests/api --filter FullyQualifiedName~LeanConformanceTests --logger "trx;LogFileName=lean-conformance.trx" --results-directory "$RUNNER_TEMP"
+      - name: Collect formal verification results
+        id: collect
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          LEAN_SPEC_OUTCOME: ${{ steps.lean-spec.outcome }}
+          LEAN_NEGATIVE_OUTCOME: ${{ steps.lean-negative.outcome }}
+          LEAN_CONFORMANCE_OUTCOME: ${{ steps.lean-conformance.outcome }}
+        run: python3 .github/scripts/test-dashboard.py collect formal
+  smoke:
+    name: Playwright and SQLite smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tests: ${{ steps.collect.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run environment smoke test
+        id: smoke-test
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ runner.temp }}/smoke.xml
+        run: npm run test:e2e:smoke -- --reporter=line,junit
+      - name: Collect smoke results
+        id: collect
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          SMOKE_OUTCOME: ${{ steps.smoke-test.outcome }}
+        run: python3 .github/scripts/test-dashboard.py collect smoke
+  app:
+    name: Application build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tests: ${{ steps.collect.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/web/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: npm ci
+      - run: npm ci --prefix src/web
+      - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - run: npm run lint --prefix src/web
+      - name: Run Web unit tests
+        id: web-unit
+        run: npm test --prefix src/web -- --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/web-unit.xml"
+      - run: npm run build --prefix src/web
+      - name: Run API unit tests
+        id: api-unit
+        run: dotnet test tests/api --filter FullyQualifiedName!~LeanConformanceTests --logger "trx;LogFileName=api-unit.trx" --results-directory "$RUNNER_TEMP"
+      - run: dotnet build src/api
+      - run: npx playwright install --with-deps chromium
+      - name: Run application E2E tests
+        id: app-e2e
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ runner.temp }}/app-e2e.xml
+        run: npm run test:e2e:app -- --reporter=line,junit
+      - name: Collect application test results
+        id: collect
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          WEB_UNIT_OUTCOME: ${{ steps.web-unit.outcome }}
+          API_UNIT_OUTCOME: ${{ steps.api-unit.outcome }}
+          APP_E2E_OUTCOME: ${{ steps.app-e2e.outcome }}
+        run: python3 .github/scripts/test-dashboard.py collect app
+  report:
+    name: Generate CI test dashboard
+    needs: [smoke, app, formal]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .baseline
+          persist-credentials: false
+      - name: Render HTML
+        env:
+          APP_TESTS: ${{ needs.app.outputs.tests }}
+          SMOKE_TESTS: ${{ needs.smoke.outputs.tests }}
+          FORMAL_TESTS: ${{ needs.formal.outputs.tests }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASELINE_FILE: .baseline/.github/test-results-state.json
+        run: python3 .github/scripts/test-dashboard.py render
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: ci-test-dashboard-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-test-dashboard.html
+          if-no-files-found: error
+  publish:
+    name: Publish CI test dashboard to PR
+    needs: report
+    if: ${{ !cancelled() && needs.report.outputs.artifact-id != '' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-test-dashboard-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+      - name: Publish HTML to PR Artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          head=$(gh api "$pr" --jq 'select(.state == "open") | .head.sha')
+          if [[ "$head" != "$PR_HEAD_SHA" ]]; then
+            echo "::notice::PR is closed or its head has changed. See the Actions artifact for this run."
+            exit 0
+          fi
+          jq -n --rawfile body "$RUNNER_TEMP/ci-test-dashboard.html" --arg commit "$PR_HEAD_SHA" \
+            '{type:"embedded_html", body:$body, commit_oid:$commit}' |
+            gh api -X PUT -H 'X-GitHub-Api-Version: 2026-03-10' \
+              "$pr/artifacts/ci-test-dashboard" --input - --jq '.number'
+  update-test-state:
+    name: Update main test state
+    needs: [smoke, app, formal]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.smoke.result == 'success' && needs.app.result == 'success' && needs.formal.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Save successful test state
+        env:
+          APP_TESTS: ${{ needs.app.outputs.tests }}
+          SMOKE_TESTS: ${{ needs.smoke.outputs.tests }}
+          FORMAL_TESTS: ${{ needs.formal.outputs.tests }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main advanced; a newer CI run must update the baseline."
+            exit 0
+          fi
+          python3 .github/scripts/test-dashboard.py save-state
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/test-results-state.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Update CI test state"
+          git push origin HEAD:main

@@ -1,0 +1,70 @@
+name: Specification diff review
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited, closed]
+  issue_comment:
+    types: [created, edited, deleted]
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spec-review-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  installation:
+    name: Check trusted specification gate installation
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      installed: ${{ steps.gate.outputs.installed }}
+      trusted-sha: ${{ steps.gate.outputs.trusted-sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Check gate availability on the trusted default branch
+        id: gate
+        shell: bash
+        run: |
+          echo "trusted-sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ -f .github/scripts/spec_review.py ]]; then
+            echo "installed=true" >> "$GITHUB_OUTPUT"
+          elif [[ ! -e .github/workflows/spec-review.yml ]]; then
+            echo "installed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Specification diff review is not installed on the default branch. The review job is skipped; this introduction PR requires manual human review."
+            {
+              echo "## Specification diff review: not applied"
+              echo
+              echo "The trusted default branch has no gate yet. The review job is skipped, and no successful specification review status is published. A human must directly review the introduction PR."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::The trusted gate workflow exists but its script is missing. Restore the trusted installation."
+            exit 1
+          fi
+  review:
+    needs: installation
+    if: needs.installation.outputs.installed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      statuses: write
+    steps:
+      # Never checkout or execute PR-head code in this privileged workflow.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.installation.outputs.trusted-sha }}
+          persist-credentials: false
+      - name: Require independent current head/base specification review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/spec_review.py
