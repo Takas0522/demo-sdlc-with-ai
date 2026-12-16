@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import type { FormEvent } from 'react';
 import { list, query, useAction, useData } from './api';
 import type { AuditEntry, Invoice, Plan, PlanKind, Service, Tenant, UsageBatch, UsageRequest, UsageSummary } from './model';
 import {
@@ -315,20 +316,80 @@ export function InvoiceDetailPage({ id }: { id: string }) {
   </>}</Loaded>;
 }
 
+type AuditFilters = Partial<Record<'correlationId' | 'actor' | 'startDate' | 'endDate', string>>;
+
+function isAuditDate(value: string) {
+  if (value.length !== 10 || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 export function Audit() {
+  const [filters, setFilters] = useState<AuditFilters>({});
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
-  const data = useData<AuditEntry[]>(list('/audit-logs', page), revision);
+  const [inputError, setInputError] = useState<{ field: 'startDate' | 'endDate'; message: string }>();
+  const dateHintId = useId();
+  const errorId = useId();
+  const data = useData<AuditEntry[]>(list('/audit-logs', page, filters), revision);
+
+  function applyFilters(next: AuditFilters) {
+    setFilters(next);
+    setPage(1);
+    setInputError(undefined);
+    setRevision(value => value + 1);
+  }
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const startDate = String(form.get('startDate') ?? '');
+    const endDate = String(form.get('endDate') ?? '');
+    for (const [field, date, dateLabel] of [
+      ['startDate', startDate, '開始日'], ['endDate', endDate, '終了日'],
+    ] as const) {
+      if (date !== '' && !isAuditDate(date)) {
+        setInputError({ field, message: `${dateLabel}は YYYY-MM-DD 形式の実在する日付を入力してください。` });
+        return;
+      }
+    }
+    if (startDate && endDate && startDate > endDate) {
+      setInputError({ field: 'endDate', message: '終了日は開始日以降にしてください。' });
+      return;
+    }
+    applyFilters({
+      correlationId: String(form.get('correlationId') ?? ''),
+      actor: String(form.get('actor') ?? ''),
+      startDate, endDate,
+    });
+  }
+
   return <Panel title="操作履歴">
+    <p id={dateHintId}>日付は日本時間（JST）の YYYY-MM-DD 形式で入力してください。</p>
+    <form className="toolbar" aria-label="監査ログを検索" onSubmit={search} onReset={() => applyFilters({})}>
+      <label>相関 ID<input name="correlationId" type="text" /></label>
+      <label>操作者<input name="actor" type="text" /></label>
+      <label>開始日<input name="startDate" type="text" aria-invalid={inputError?.field === 'startDate'}
+        aria-describedby={inputError?.field === 'startDate' ? `${dateHintId} ${errorId}` : dateHintId} /></label>
+      <label>終了日<input name="endDate" type="text" aria-invalid={inputError?.field === 'endDate'}
+        aria-describedby={inputError?.field === 'endDate' ? `${dateHintId} ${errorId}` : dateHintId} /></label>
+      <button type="submit">検索</button>
+      <button type="reset" className="secondary">クリア</button>
+    </form>
+    {inputError && <p id={errorId} className="notice error" role="alert">{inputError.message}</p>}
     <Loaded result={data} retry={() => setRevision(value => value + 1)}>{rows => <>
-      <Table caption="監査ログ" headings={['日時（JST）', '操作者', '対象', '操作', '変更前後', '相関 ID']} count={rows.length}>
+      {rows.length === 0 ? <div className="empty" role="status">
+        <p>該当する監査ログはありません</p>
+        <p>失敗した操作は監査ログに残らない場合があります</p>
+      </div> : <Table caption="監査ログ" headings={['日時（JST）', '操作者', '対象', '操作', '変更前後', '相関 ID']} count={rows.length}>
         {rows.map(entry => <tr key={entry.id}><td>{dateTime(entry.occurredAt)}</td>
           <td>{entry.actor}</td><td>{entry.entity}<br />{entry.entityId}</td>
           <td>{entry.operation}</td><td><details><summary>変更前後を表示</summary>
             <p>変更前</p><pre>{JSON.stringify(entry.before ?? null, null, 2)}</pre>
             <p>変更後</p><pre>{JSON.stringify(entry.after ?? null, null, 2)}</pre>
           </details></td><td><code>{entry.correlationId ?? '—'}</code></td></tr>)}
-      </Table><Pager page={page} count={rows.length} onPage={setPage} />
+      </Table>}
+      <Pager page={page} count={rows.length} onPage={setPage} />
     </>}</Loaded>
   </Panel>;
 }
