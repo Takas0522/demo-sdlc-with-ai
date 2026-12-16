@@ -147,9 +147,9 @@ api.MapGet("/audit-logs", async (Db db, int? page, int? pageSize, string? correl
     var end = AuditDate(endDate);
     if (start > end)
         throw Rule.Bad("invalid_request", "終了日は開始日以降にしてください。");
-    DateTimeOffset? from = start is { } first ? Clock.Start(first) : null;
+    DateTimeOffset? from = start is { } first ? Clock.AuditDayStart(first) : null;
     DateTimeOffset? to = end is { } last
-        ? last == DateOnly.MaxValue ? Clock.Start(last).AddDays(1) : Clock.Start(last.AddDays(1))
+        ? last == DateOnly.MaxValue ? Clock.AuditDayStart(last).AddDays(1) : Clock.AuditDayStart(last.AddDays(1))
         : null;
     await using var connection = await db.Open(ct);
     var rows = await connection.QueryAsync<AuditRow>(new CommandDefinition("""

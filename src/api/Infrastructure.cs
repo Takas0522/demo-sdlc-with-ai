@@ -121,6 +121,17 @@ public static class Clock
         new(TimeZoneInfo.ConvertTime(value, Tokyo).Year, TimeZoneInfo.ConvertTime(value, Tokyo).Month, 1);
     public static DateTimeOffset Start(DateOnly month) =>
         new(TimeZoneInfo.ConvertTimeToUtc(month.ToDateTime(TimeOnly.MinValue), Tokyo), TimeSpan.Zero);
+    internal static DateTimeOffset AuditDayStart(DateOnly date)
+    {
+        var midnight = date.ToDateTime(TimeOnly.MinValue);
+        // Historical Tokyo DST started with a one-hour gap at midnight.
+        if (Tokyo.IsInvalidTime(midnight))
+            midnight = midnight.AddHours(1);
+        if (Tokyo.IsAmbiguousTime(midnight))
+            return new DateTimeOffset(midnight, Tokyo.GetAmbiguousTimeOffsets(midnight).Max()).ToUniversalTime();
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(midnight, Tokyo), TimeSpan.Zero);
+    }
+
     public static DateOnly ParseMonth(string? value) =>
         DateOnly.TryParseExact($"{value}-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month)
             && month.Year is >= 2 and <= 9998 ? month : throw Rule.Bad("invalid_month", "対象月をYYYY-MMで指定してください。");
