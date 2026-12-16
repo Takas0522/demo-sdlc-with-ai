@@ -61,6 +61,7 @@ WebとAPIはコンテナ内の全インターフェースで待ち受ける。VS
 
 ```bash
 npm run lint --prefix src/web
+npm test --prefix src/web
 npm run build --prefix src/web
 dotnet test tests/api
 dotnet build src/api
@@ -71,7 +72,7 @@ npm run test:e2e:app
 
 アプリのE2Eはユーザー操作を通すシナリオと、API・DBの境界条件を検証するテストを含む。ブラウザーの業務シナリオでは、営業が顧客・受注を登録し、運用がテナントのアクティベーション・管理者設定という有効化条件を満たしてサービスを有効化する。また、運用が利用実績を生成・再送し、請求プレビューを確認して締め、確定請求を再表示する流れを検証する。再送時に実績が二重計上されないこと、必要条件を満たす前は有効化できないことも画面上で確認する。
 
-`dotnet test tests/api` はxUnitによる請求計算ドメインの単体テスト（料金方式、端数、JST月境界、入力検証など）。Reactコンポーネント専用の単体テストは未導入で、画面の業務操作はPlaywrightのブラウザーE2Eで検証する。
+`npm test --prefix src/web` はVitestとTesting LibraryによるReactの単体テスト。APIをモックするため、Dockerや起動済みのアプリは不要。`dotnet test tests/api` はxUnitによる請求計算ドメインの単体テスト（料金方式、端数、JST月境界、入力検証など）。画面の業務操作フローはPlaywrightのブラウザーE2Eで検証する。
 
 [性能目標](requirements.md#7-非機能要件案)の測定は `SAAS_PERFORMANCE=1 npx playwright test tests/e2e/app-performance.spec.js --workers=1` で実行する。独立DBに顧客100件・テナント200件・月間イベント10万件を用意し、ウォームアップ後に一覧ごとの100リクエスト（並行5）と対象テナントの締めを計測する。比較時はホストのCPU・メモリ・実行負荷を揃え、環境差のある測定結果は別に記録する。
 
