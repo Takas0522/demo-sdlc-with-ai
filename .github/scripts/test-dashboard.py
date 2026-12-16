@@ -13,6 +13,14 @@ SUITES = {
     "api-unit": ("API 単体 (xUnit)", "api-unit.trx"),
     "app-e2e": ("実アプリ E2E・API/DB 統合", "app-e2e.xml"),
     "smoke": ("環境スモーク", "smoke.xml"),
+    "lean-spec": ("Lean 仕様・証明・シナリオ検査", "lean-spec.xml"),
+    "lean-negative": ("Lean 破綻検出の負例検査", "lean-negative.xml"),
+    "lean-conformance": ("Lean / C# 適合 (xUnit)", "lean-conformance.trx"),
+}
+GROUPS = {
+    "app": ("web-unit", "api-unit", "app-e2e"),
+    "smoke": ("smoke",),
+    "formal": ("lean-spec", "lean-negative", "lean-conformance"),
 }
 OUTCOMES = {"success": "成功", "failure": "失敗", "skipped": "未実行", "cancelled": "中止"}
 COUNTS = ("passed", "failed", "skipped")
@@ -51,7 +59,7 @@ def metrics(path):
 def collect(directory, group):
     results = {}
     for key, (_, filename) in SUITES.items():
-        if (group == "smoke") != (key == "smoke"):
+        if key not in GROUPS[group]:
             continue
         outcome = os.environ.get(key.upper().replace("-", "_") + "_OUTCOME", "") or "skipped"
         result = {"outcome": outcome}
@@ -80,7 +88,11 @@ def load_state(path):
 
 
 def read_results():
-    return json.loads(os.environ["APP_TESTS"] or "{}") | json.loads(os.environ["SMOKE_TESTS"] or "{}")
+    return (
+        json.loads(os.environ["APP_TESTS"] or "{}")
+        | json.loads(os.environ["SMOKE_TESTS"] or "{}")
+        | json.loads(os.environ.get("FORMAL_TESTS") or "{}")
+    )
 
 
 def save_state(path):
@@ -113,7 +125,7 @@ def render(directory):
     current_complete = all(valid_counts(results.get(key)) for key in SUITES)
     previous_complete = all(valid_counts(previous.get(key)) for key in SUITES)
     summaries = []
-    for label, key in (("総テスト数", "total"), ("成功", "passed"), ("失敗", "failed"), ("スキップ", "skipped")):
+    for label, key in (("総テスト・検査数", "total"), ("成功", "passed"), ("失敗", "failed"), ("スキップ", "skipped")):
         def total(data):
             return sum(sum(data[suite][count] for count in COUNTS) if key == "total" else data[suite][key]
                        for suite in SUITES)
@@ -203,9 +215,9 @@ def render(directory):
   </header>
   <section class="summary" aria-label="テスト結果のサマリー">{''.join(summaries)}</section>
   <section class="panel">
-    <div class="panel-head"><div><h2>テスト数の推移</h2><p>テスト群ごとの総件数を前回と比較</p></div>
+    <div class="panel-head"><div><h2>テスト・検査数の推移</h2><p>テスト群ごとの総件数を前回と比較</p></div>
       <div class="legend"><span><i class="swatch" style="background:#cbd5e6"></i>前回</span><span><i class="swatch" style="background:#426be8"></i>今回</span></div></div>
-    <canvas width="1000" height="220" aria-hidden="true" hidden></canvas>
+    <canvas width="1000" height="{len(SUITES) * 52 + 12}" aria-hidden="true" hidden></canvas>
   </section>
   <section class="panel">
     <div><h2>テスト結果の内訳</h2><p>件数の増減と実行状態</p></div>
@@ -214,6 +226,7 @@ def render(directory):
         <th scope="col">差分</th><th scope="col">成功</th><th scope="col">失敗</th><th scope="col">スキップ</th><th scope="col">所要時間</th></tr></thead>
       <tbody>{''.join(rows)}</tbody></table></div>
     <p class="note">— は結果データなし。未実行のテスト群と実行内のスキップは別です。増減は件数の差であり、品質や個別テストの追加・削除を示すものではありません。</p>
+    <p class="note">Lean仕様欄はimport・ビルド・公理監査・生成ケース一致の4検査、負例欄は4つの破綻検出です。定理・宣言数ではありません。Lean / C#欄は生成した料金ケースを比較するxUnitテストで、API単体欄には重複計上しません。</p>
   </section>
   <div class="metadata">
     <span>PR: <code>{escape(os.environ["PR_HEAD_SHA"])}</code></span>
@@ -255,7 +268,7 @@ def render(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["collect", "render", "save-state"])
-    parser.add_argument("group", choices=["app", "smoke"], nargs="?")
+    parser.add_argument("group", choices=list(GROUPS), nargs="?")
     args = parser.parse_args()
     directory = Path(os.environ["RUNNER_TEMP"])
     if args.command == "collect":

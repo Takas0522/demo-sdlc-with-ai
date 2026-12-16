@@ -12,6 +12,45 @@ permissions:
   contents: read
 
 jobs:
+  formal:
+    name: Lean specification and conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tests: ${{ steps.collect.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formal
+          auto-config: "false"
+          build: "false"
+          test: "false"
+          lint: "false"
+          use-mathlib-cache: "false"
+      - name: Check proofs, import coverage and generated vectors
+        id: lean-spec
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_formal_check.py'
+          python3 .github/scripts/formal_check.py
+      - name: Verify broken specifications are rejected
+        id: lean-negative
+        run: python3 .github/scripts/formal_negative.py
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Compare executable Lean specification with C#
+        id: lean-conformance
+        run: dotnet test tests/api --filter FullyQualifiedName~LeanConformanceTests --logger "trx;LogFileName=lean-conformance.trx" --results-directory "$RUNNER_TEMP"
+      - name: Collect formal verification results
+        id: collect
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          LEAN_SPEC_OUTCOME: ${{ steps.lean-spec.outcome }}
+          LEAN_NEGATIVE_OUTCOME: ${{ steps.lean-negative.outcome }}
+          LEAN_CONFORMANCE_OUTCOME: ${{ steps.lean-conformance.outcome }}
+        run: python3 .github/scripts/test-dashboard.py collect formal
   smoke:
     name: Playwright and SQLite smoke
     runs-on: ubuntu-latest
@@ -66,7 +105,7 @@ jobs:
       - run: npm run build --prefix src/web
       - name: Run API unit tests
         id: api-unit
-        run: dotnet test tests/api --logger "trx;LogFileName=api-unit.trx" --results-directory "$RUNNER_TEMP"
+        run: dotnet test tests/api --filter FullyQualifiedName!~LeanConformanceTests --logger "trx;LogFileName=api-unit.trx" --results-directory "$RUNNER_TEMP"
       - run: dotnet build src/api
       - run: npx playwright install --with-deps chromium
       - name: Run application E2E tests
@@ -85,7 +124,7 @@ jobs:
         run: python3 .github/scripts/test-dashboard.py collect app
   report:
     name: Generate CI test dashboard
-    needs: [smoke, app]
+    needs: [smoke, app, formal]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -105,6 +144,7 @@ jobs:
         env:
           APP_TESTS: ${{ needs.app.outputs.tests }}
           SMOKE_TESTS: ${{ needs.smoke.outputs.tests }}
+          FORMAL_TESTS: ${{ needs.formal.outputs.tests }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASELINE_FILE: .baseline/.github/test-results-state.json
         run: python3 .github/scripts/test-dashboard.py render
@@ -147,8 +187,8 @@ jobs:
               "$pr/artifacts/ci-test-dashboard" --input - --jq '.number'
   update-test-state:
     name: Update main test state
-    needs: [smoke, app]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.smoke.result == 'success' && needs.app.result == 'success' }}
+    needs: [smoke, app, formal]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.smoke.result == 'success' && needs.app.result == 'success' && needs.formal.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -161,6 +201,7 @@ jobs:
         env:
           APP_TESTS: ${{ needs.app.outputs.tests }}
           SMOKE_TESTS: ${{ needs.smoke.outputs.tests }}
+          FORMAL_TESTS: ${{ needs.formal.outputs.tests }}
           GH_TOKEN: ${{ github.token }}
         run: |
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
