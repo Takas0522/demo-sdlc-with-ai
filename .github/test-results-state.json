@@ -1,5 +1,41 @@
 {
   "schema": 1,
-  "commit": null,
-  "suites": {}
+  "commit": "d847232377433c0a81a896287c976806a61174fe",
+  "suites": {
+    "web-unit": {
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    "api-unit": {
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0
+    },
+    "app-e2e": {
+      "passed": 14,
+      "failed": 0,
+      "skipped": 1
+    },
+    "smoke": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    "lean-spec": {
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    "lean-negative": {
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    "lean-conformance": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    }
+  }
 }
