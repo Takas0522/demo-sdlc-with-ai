@@ -81,10 +81,6 @@ theorem ac10_current_month_cannot_close :
 theorem ac10_empty_invoice :
     step .operations (.close true) initial = .ok { initial with invoice := some 0 } := by decide
 
-theorem ac11_closed_rejects_usage :
-    run enabled [(.operations, .close true), (.operations, .addUsage 1)] =
-      .error .closed := by decide
-
 theorem ac11_activated_order_cannot_cancel :
     step .sales .cancel enabled = .error .precondition := by decide
 

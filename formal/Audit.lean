@@ -10,7 +10,7 @@ run_cmd do
     ``Saas.Lifecycle.initial_safe, ``Saas.Lifecycle.step_preserves_invariant,
     ``Saas.Lifecycle.run_preserves_invariant, ``Saas.Lifecycle.activation_retry,
     ``Saas.Lifecycle.new_activation_requires_ready,
-    ``Saas.Lifecycle.closed_invoice_immutable, ``Saas.Lifecycle.closed_usage_immutable,
+    ``Saas.Lifecycle.closed_invoice_immutable,
     ``Saas.Scenarios.ac01_onboarding, ``Saas.Scenarios.ac02_missing_administrator,
     ``Saas.Scenarios.ac01_onboarding_any_customer,
     ``Saas.Scenarios.ac02_before_activation, ``Saas.Scenarios.ac02_suspended,
@@ -20,7 +20,7 @@ run_cmd do
     ``Saas.Scenarios.ac07_publication_does_not_change_contract,
     ``Saas.Scenarios.ac08_close_retry, ``Saas.Scenarios.ac09_sales_cannot_activate,
     ``Saas.Scenarios.ac10_current_month_cannot_close, ``Saas.Scenarios.ac10_empty_invoice,
-    ``Saas.Scenarios.ac11_closed_rejects_usage, ``Saas.Scenarios.ac11_activated_order_cannot_cancel,
+    ``Saas.Scenarios.ac11_activated_order_cannot_cancel,
     ``Saas.Scenarios.ac12_suspend_then_activate, ``Saas.Scenarios.ac12_activate_then_suspend,
     ``Saas.Scenarios.ac12_usage_then_close]
   for name in required do

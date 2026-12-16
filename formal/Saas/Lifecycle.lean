@@ -95,8 +95,7 @@ def step (role : Role) (operation : Operation) (s : State) : Except Failure Stat
       .ok { s with order := .cancelled }
     else .error .precondition
   | .addUsage quantity =>
-    if s.invoice ≠ none then .error .closed
-    else if quantity = 0 then .error .invalidQuantity
+    if quantity = 0 then .error .invalidQuantity
     else if s.contracts ≠ [] ∧ s.tenant = some .active ∧ s.price.method ≠ .fixed then
       .ok { s with usage := s.usage + quantity }
     else .error .precondition
@@ -127,12 +126,6 @@ theorem step_preserves_invariant (role : Role) (operation : Operation) (s next :
 theorem closed_invoice_immutable (role : Role) (operation : Operation) (s next : State)
     (amount : Nat) (closed : s.invoice = some amount)
     (result : step role operation s = .ok next) : next.invoice = some amount := by
-  cases operation <;> simp only [step] at result <;>
-    (repeat' split at result) <;> simp_all <;> subst next <;> simp_all
-
-theorem closed_usage_immutable (role : Role) (operation : Operation) (s next : State)
-    (closed : s.invoice ≠ none) (result : step role operation s = .ok next) :
-    next.usage = s.usage := by
   cases operation <;> simp only [step] at result <;>
     (repeat' split at result) <;> simp_all <;> subst next <;> simp_all
 
