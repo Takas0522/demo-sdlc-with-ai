@@ -14,6 +14,7 @@ CONTEXT = "Specification diff review"
 PROTECTED_PREFIXES = ("formal/", "src/", "tests/", ".github/", "docs/")
 PROTECTED_FILES = {
     "package.json", "package-lock.json", "playwright.config.js",
+    "Directory.Build.props", "Directory.Build.targets",
 }
 COMMAND = re.compile(r"/spec-review(?P<revoke>-revoke)? (?P<sha>[0-9a-f]{40}|[0-9a-f]{64})")
 

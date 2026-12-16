@@ -91,7 +91,7 @@ python .github/scripts/formal_check.py --write-vectors
 
 検査途中で失敗しても、実行できた段階の成功・失敗と残りのスキップをJUnitに保存する。前段失敗で群そのものが起動しなかった場合は未実行、レポート欠落時は件数不明とし、0件成功に置き換えない。旧StateにLean群がない初回は、その群と総件数の前回比を「比較なし」にする。
 
-**Specification diff review** は、別の信頼されたワークフローからPRのheadコミットへcommit statusを書き込む。モデル・実装・テスト・業務仕様文書に加え、`.github/`全体を保護対象とし、検査自身の削除・改名・弱化も差分確認の対象にする。
+**Specification diff review** は、別の信頼されたワークフローからPRのheadコミットへcommit statusを書き込む。モデル・実装・テスト・業務仕様文書に加え、`.github/`全体とルートの`Directory.Build.props`・`Directory.Build.targets`を保護対象とし、検査自身の削除・改名・弱化や、MSBuild設定による適合テストの除外も差分確認の対象にする。
 
 保護対象の変更があるready状態のPRでは、作成者以外のwrite/maintain/admin権限のレビュアーが対象headの差分を確認後、**PRの通常コメント**として次を投稿する。`<...>`を実際の40桁または64桁の完全なhead SHAに置換する。
 

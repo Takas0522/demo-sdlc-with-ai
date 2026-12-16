@@ -38,6 +38,23 @@ class SpecificationReviewTests(unittest.TestCase):
         ]))
         self.assertEqual([], protected_changes([{"filename": "README.md"}]))
 
+    def test_root_msbuild_changes_require_independent_review(self):
+        pr = {"head": {"sha": SHA}, "user": {"login": "author"}, "draft": False}
+        for path in ["Directory.Build.props", "Directory.Build.targets"]:
+            for change in [
+                {"filename": path, "status": "added"},
+                {"filename": path, "status": "modified"},
+                {"filename": path, "status": "removed"},
+                {"filename": "archive.txt", "previous_filename": path, "status": "renamed"},
+                {"filename": path, "previous_filename": "archive.txt", "status": "renamed"},
+            ]:
+                with self.subTest(path=path, change=change):
+                    with self.assertRaisesRegex(ValueError, "Independent"):
+                        evaluate(GitHubStub("write"), pr, [change], [])
+                    message, changes = evaluate(GitHubStub("write"), pr, [change], [comment()])
+                    self.assertEqual([path], changes)
+                    self.assertIn("attested by reviewer", message)
+
     def test_only_exact_current_head_independent_nonbot_attestations_count(self):
         comments = [
             comment(login="author"), comment(login="bot", kind="Bot"),
