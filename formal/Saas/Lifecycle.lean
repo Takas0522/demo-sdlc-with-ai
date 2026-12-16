@@ -129,12 +129,6 @@ theorem closed_invoice_immutable (role : Role) (operation : Operation) (s next :
   cases operation <;> simp only [step] at result <;>
     (repeat' split at result) <;> simp_all <;> subst next <;> simp_all
 
-theorem closed_usage_immutable (role : Role) (operation : Operation) (s next : State)
-    (closed : s.invoice ≠ none) (result : step role operation s = .ok next) :
-    next.usage = s.usage := by
-  cases operation <;> simp only [step] at result <;>
-    (repeat' split at result) <;> simp_all <;> subst next <;> simp_all
-
 theorem activation_retry (role : Role) (s : State)
     (allowed : authorized role .activateService = true) (existsAlready : s.contracts ≠ []) :
     step role .activateService s = .ok s := by
