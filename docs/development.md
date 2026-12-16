@@ -75,7 +75,9 @@ npm run test:e2e:app
 
 ### PRのテストダッシュボード
 
-PRのCIでは、Vitest・xUnitの単体テスト、実アプリE2E・API/DB統合、環境スモークの結果を分けて集計する。テストが失敗した場合も得られた結果を集計し、前段の失敗で未実行になったテスト群と、実行したテスト群内のスキップを区別する。レポート自体はCIの合否を変えない。
+仕様・ユーザーシナリオは[Lean 4の検証手順](formal-specification.md)でも検査する。モデルを変更した場合は `python .github/scripts/formal_check.py` と `python .github/scripts/formal_negative.py` を実行する。C#の通常単体テストは保存済みのLean生成ケースとの適合検査を含む。CIでは生成ケースの鮮度も確認する。
+
+PRのCIでは、Vitest・xUnitの単体テスト、実アプリE2E・API/DB統合、環境スモーク、Leanの仕様・証明・シナリオ検査、破綻検出の負例検査、Lean / C#適合の結果を分けて統合する。Leanの件数は定理数ではなく検査段階数とし、C#適合はAPI単体群との二重計上を避ける。テストが失敗した場合も得られた結果を集計し、前段の失敗で未実行になったテスト群と、実行したテスト群内のスキップを区別する。レポート自体はCIの合否を変えない。
 
 HTMLはActions実行の `ci-test-dashboard-<実行試行番号>` に保存される。同一リポジトリ内のPRでは、公開権限があればPRの **Artifacts** に `ci-test-dashboard` として追加・更新する。既存のPR Artifactsには触れない。PRの変更コミットとCIが検証したマージコミットの両方をHTMLに表示する。PR側のプレビューが使えない場合はActionsからHTMLを確認する。
 
