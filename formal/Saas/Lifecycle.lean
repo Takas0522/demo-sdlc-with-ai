@@ -95,8 +95,7 @@ def step (role : Role) (operation : Operation) (s : State) : Except Failure Stat
       .ok { s with order := .cancelled }
     else .error .precondition
   | .addUsage quantity =>
-    if s.invoice ≠ none then .error .closed
-    else if quantity = 0 then .error .invalidQuantity
+    if quantity = 0 then .error .invalidQuantity
     else if s.contracts ≠ [] ∧ s.tenant = some .active ∧ s.price.method ≠ .fixed then
       .ok { s with usage := s.usage + quantity }
     else .error .precondition
