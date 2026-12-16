@@ -24,8 +24,9 @@ def comment(login="reviewer", body=None, kind="User", number=1):
 
 
 class GitHubStub:
-    def __init__(self, permission):
+    def __init__(self, permission, repository="author/demo"):
         self.permission = permission
+        self.repository = repository
 
     def request(self, path):
         return {"permission": self.permission}
@@ -114,13 +115,58 @@ class SpecificationReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate(GitHubStub("admin"), pr, files, [])
 
-    def run_event(self, github, event_name="pull_request_target", payload=None):
+    def test_solo_demo_owner_self_review_is_opt_in_and_explicit(self):
+        pr = self.pr()
+        files = [{"filename": "formal/Saas.lean"}]
+        comments = [comment(login="AUTHOR")]
+        with self.assertRaisesRegex(ValueError, "Independent"):
+            evaluate(GitHubStub("admin"), pr, files, comments)
+        message, changes = evaluate(
+            GitHubStub("admin"), pr, files, comments, allow_owner_self_review=True,
+        )
+        self.assertIn("Solo-demo owner self-review by AUTHOR", message)
+        self.assertIn("independent review not performed", message)
+        self.assertEqual(["formal/Saas.lean"], changes)
+
+    def test_solo_demo_does_not_skip_identity_permission_or_confirmation_checks(self):
+        pr = self.pr()
+        approved = comment(login="author")
+        for repository, permission, draft, comments in [
+            ("another-owner/demo", "admin", False, [approved]),
+            ("author/demo", "read", False, [approved]),
+            ("author/demo", "triage", False, [approved]),
+            ("author/demo", "admin", True, [approved]),
+            ("author/demo", "admin", False, []),
+            ("author/demo", "admin", False, [comment(login="author", kind="Bot")]),
+            ("author/demo", "admin", False, [comment(login="author", body="Reviewed")]),
+            ("author/demo", "admin", False, [comment(
+                login="author", body=f"/spec-review {'b' * 40} {BASE_SHA} {BASE_REF}",
+            )]),
+            ("author/demo", "admin", False, [comment(
+                login="author", body=f"/spec-review {SHA} {'b' * 40} {BASE_REF}",
+            )]),
+            ("author/demo", "admin", False, [comment(
+                login="author", body=f"/spec-review {SHA} {BASE_SHA} another-base",
+            )]),
+            ("author/demo", "admin", False, [approved, comment(
+                login="author", body=f"/spec-review-revoke {SHA} {BASE_SHA} {BASE_REF}", number=2,
+            )]),
+        ]:
+            with self.subTest(repository=repository, permission=permission, draft=draft, comments=comments):
+                with self.assertRaises(ValueError):
+                    evaluate(
+                        GitHubStub(permission, repository), {**pr, "draft": draft},
+                        [{"filename": "formal/Saas.lean"}], comments, allow_owner_self_review=True,
+                    )
+
+    def run_event(self, github, event_name="pull_request_target", payload=None, solo_demo="false"):
         with tempfile.TemporaryDirectory() as temporary:
             event = Path(temporary) / "event.json"
             event.write_text(json.dumps(payload if payload is not None else {"number": 42}), encoding="utf-8")
             with patch.dict(os.environ, {
                 "GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": event_name,
                 "GITHUB_STEP_SUMMARY": "",
+                "SPEC_REVIEW_ALLOW_OWNER_SELF_REVIEW": solo_demo,
             }), patch.object(spec_review, "GitHub", return_value=github):
                 spec_review.main()
 
@@ -172,6 +218,30 @@ class SpecificationReviewTests(unittest.TestCase):
         self.run_event(github)
         self.assertEqual(["pending", "success"], [call.args[1] for call in github.status.call_args_list])
         self.assertTrue(all(call.args[0] == SHA for call in github.status.call_args_list))
+
+    def test_solo_demo_environment_flag_controls_owner_self_review_status(self):
+        pr = {**self.pr(), "user": {"login": "example"}}
+        for value in ["true", "false", "", "TRUE"]:
+            with self.subTest(value=value):
+                github = self.github_for_prs([pr], {42: [comment(login="example")]})
+                if value == "true":
+                    self.run_event(github, solo_demo=value)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        self.run_event(github, solo_demo=value)
+                self.assertEqual(
+                    "success" if value == "true" else "failure", github.status.call_args.args[1],
+                )
+
+    def test_solo_demo_shared_head_still_requires_each_pr_confirmation(self):
+        owner_pr = {**self.pr(), "user": {"login": "example"}}
+        github = self.github_for_prs([owner_pr, self.pr(number=43)], {
+            42: [comment(login="example")],
+            43: [comment(login="author")],
+        })
+        with self.assertRaises(RuntimeError):
+            self.run_event(github, solo_demo="true")
+        self.assertEqual("failure", github.status.call_args.args[1])
 
     def test_gate_fails_when_review_missing_or_head_base_changes_during_check(self):
         for github in [

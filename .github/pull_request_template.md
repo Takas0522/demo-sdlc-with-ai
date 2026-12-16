@@ -11,6 +11,8 @@
 - [ ] 仕様・証明・シナリオ・検証範囲を弱めていない、または変更理由と人の合意を記載した。
 <!-- 保護対象の変更では、作成者以外のwrite以上のレビュアーが現在のheadとbaseの差分を確認後、
      PRコメントに /spec-review <完全なhead SHA> <完全なbase SHA> <baseブランチ名> を投稿する。
+     承認済みの単独デモ例外では、Actions変数 SPEC_REVIEW_ALLOW_OWNER_SELF_REVIEW=true の場合だけ
+     リポジトリ所有者本人の明示確認を許可する。独立承認とは扱わず、AIが代理投稿しない。
      head・baseの更新やbaseブランチ変更後は新しい確認が必要。詳細は docs/formal-specification.md。 -->
 
 ## 受入条件
