@@ -43,6 +43,11 @@ Copilotの提案やレビューは受入判定そのものではない。人の�
 
 小さな機能ブランチからPRを作り、レビュー・チェック後にマージする。ブランチ保護またはRulesetsによるチェック必須化は、リポジトリの利用条件に合わせて設定する。coding agentへの依頼でも同じ受入条件・レビューを適用する。
 
+### PRレビューでの Artifacts の扱い
+
+- 変更前後のスクリーンショットや検証レポートは、利用できる場合は[PR Artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts)にまとめる。PR本文にArtifactへのリンクと対象コミットSHAを記載し、CIで得た結果にはActions実行へのリンクを添える。Artifactsを利用できない場合は、PR本文やActions実行へのリンクで同じ根拠を共有する。
+- レビュアーは、Artifactがレビュー対象コミットに対応することを確認し、差分・CI結果・Issue本文の受入条件と照合する。Issue Artifactにある実装計画や調査資料は必要に応じて参照する。Artifactsはレビューを補助するもので、必須チェックや人の承認には代えない。
+
 ## 3. 開発バックログ案
 
 以下はIssue化前の案であり、作成済みIssueを示すものではない。
