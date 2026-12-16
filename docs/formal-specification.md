@@ -107,7 +107,9 @@ python .github/scripts/formal_check.py --write-vectors
 /spec-review-revoke <完全なhead SHA> <完全なbase SHA> <baseブランチ名>
 ```
 
-`pull_request_target`とPRの`issue_comment`イベントで再判定する。`pull_request_target`ではbaseコミット、コメントイベントではデフォルトブランチのコードだけをcheckoutし、**PR-headのコード・ローカルAction・依存インストール・ビルドは実行しない**。トークン権限はAPI読取りとcommit status書込みに限定する。外部PRのコードに書込みトークンを渡さない。GitHub API取得失敗・ファイル一覧欠落・上限超過は合格扱いにしない。
+commit statusはPR番号ではなくhead SHAとcontextで共有されるため、同じheadを持つ開いているすべてのPRで、それぞれのbaseに対する確認が揃ったときだけ成功にする。1件でも未確認・取消済み・draftなどで条件を満たさなければ、そのhead全体を失敗にする。保護対象の変更がない別PRの再判定でも、この条件は省略しない。成功を書き込む直前に同じheadのPR集合・head/base・draft状態を再取得し、判定中の変化を拒否する。
+
+`pull_request_target`（closeを含む）、PRの`issue_comment`、すべてのブランチへの`push`で、開いている全PRを再判定する。これによりmain以外も含めたbase更新で古い確認を失効させる。共通statusへの書込みがPR間・イベント間で競合しないよう、ワークフローをリポジトリ単位で直列化する。すべてのイベントで信頼されたデフォルトブランチのコードだけをcheckoutし、**push先やPR-headのコード・ローカルAction・依存インストール・ビルドは実行しない**。トークン権限はAPI読取りとcommit status書込みに限定する。外部PRのコードに書込みトークンを渡さない。GitHub API取得失敗・ファイル一覧欠落・上限超過は合格扱いにしない。
 
 Agentic Workflowは意味的な変更の指摘を補助できるが、このゲートの合否や人の合意を代替しない。今回は決定論的な変更検知と明示的な確認で構成できるため、既存の`issue-readiness`を変更せず、新たなAIワークフローも追加しない。
 

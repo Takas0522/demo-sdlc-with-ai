@@ -64,8 +64,9 @@ class GitHub:
 
     def pages(self, path):
         result = []
+        separator = "&" if "?" in path else "?"
         for page in range(1, 101):
-            batch = self.request(f"{path}?per_page=100&page={page}")
+            batch = self.request(f"{path}{separator}per_page=100&page={page}")
             result.extend(batch)
             if len(batch) < 100:
                 return result
@@ -99,43 +100,72 @@ def evaluate(github, pr, files, comments):
     )
 
 
-def main():
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-    if os.environ["GITHUB_EVENT_NAME"] == "issue_comment":
-        if "pull_request" not in event["issue"]:
-            return
-        number = event["issue"]["number"]
-    else:
-        number = event["number"]
-    github = GitHub()
-    pr = github.request(f"pulls/{number}")
-    if pr["state"] != "open" or pr["base"]["repo"]["full_name"] != github.repository:
-        return
-    sha = pr["head"]["sha"]
-    github.status(sha, "pending", "Checking protected changes and current head/base review.")
+def open_prs(github):
+    return [
+        pr for pr in github.pages("pulls?state=open")
+        if pr["state"] == "open" and pr["base"]["repo"]["full_name"] == github.repository
+    ]
+
+
+def review_identity(pr):
+    return (
+        pr["number"], pr["head"]["sha"], pr["base"]["sha"], pr["base"]["ref"],
+        pr["draft"], pr["user"]["login"],
+    )
+
+
+def evaluate_head(github, sha, prs):
     try:
-        if pr["changed_files"] > 3000:
-            raise ValueError("GitHub file-list limit exceeded; split the PR before specification review.")
-        files = github.pages(f"pulls/{number}/files")
-        if len(files) != pr["changed_files"]:
-            raise ValueError("PR file list is incomplete or changed during review; rerun the gate.")
-        comments = github.pages(f"issues/{number}/comments")
-        message, changes = evaluate(github, pr, files, comments)
-        latest = github.request(f"pulls/{number}")
-        if (latest["head"]["sha"], latest["base"]["sha"], latest["base"]["ref"]) != (
-            sha, pr["base"]["sha"], pr["base"]["ref"],
-        ):
-            raise ValueError("PR head or base changed during review; rerun the gate.")
-        github.status(sha, "success", message[:140])
+        messages = []
+        identities = []
+        for listed in prs:
+            number = listed["number"]
+            pr = github.request(f"pulls/{number}")
+            if pr["state"] != "open" or review_identity(pr) != review_identity(listed):
+                raise ValueError("Open PR head, base, or review state changed; rerun the gate.")
+            if pr["changed_files"] > 3000:
+                raise ValueError("GitHub file-list limit exceeded; split the PR before specification review.")
+            files = github.pages(f"pulls/{number}/files")
+            if len(files) != pr["changed_files"]:
+                raise ValueError("PR file list is incomplete or changed during review; rerun the gate.")
+            comments = github.pages(f"issues/{number}/comments")
+            message, changes = evaluate(github, pr, files, comments)
+            messages.append(f"PR #{number}: {message} Protected changed files: {len(changes)}.")
+            identities.append(review_identity(pr))
+        latest = [review_identity(pr) for pr in open_prs(github) if pr["head"]["sha"] == sha]
+        if sorted(latest) != sorted(identities):
+            raise ValueError("Open PR set, head, base, or review state changed during review; rerun the gate.")
+        github.status(sha, "success", f"All {len(prs)} open PR(s) sharing this head meet specification review.")
+        message = "\n\n".join(messages)
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
             with Path(summary).open("a", encoding="utf-8") as output:
-                output.write(f"## {CONTEXT}\n\n{message}\n\nProtected changed files: {len(changes)}\n")
+                output.write(f"## {CONTEXT}\n\n{message}\n")
         print(message)
     except (ValueError, RuntimeError, URLError, TimeoutError) as error:
         print(str(error), file=sys.stderr)
         github.status(sha, "failure", "Specification diff review missing, revoked, or could not be verified.")
         raise
+
+
+def main():
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    if os.environ["GITHUB_EVENT_NAME"] == "issue_comment" and "pull_request" not in event["issue"]:
+        return
+    github = GitHub()
+    prs = open_prs(github)
+    heads = sorted({pr["head"]["sha"] for pr in prs})
+    for sha in heads:
+        github.status(sha, "pending", "Checking every open PR sharing this head and its current base.")
+    failures = []
+    # Commit statuses are shared across PRs, so never publish a per-PR success.
+    for sha in heads:
+        try:
+            evaluate_head(github, sha, [pr for pr in prs if pr["head"]["sha"] == sha])
+        except (ValueError, RuntimeError, URLError, TimeoutError) as error:
+            failures.append(f"{sha}: {error}")
+    if failures:
+        raise RuntimeError("\n".join(failures))
 
 
 if __name__ == "__main__":
