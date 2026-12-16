@@ -6,7 +6,7 @@ React / .NET 10 / PostgreSQLを使用し、GitHubとGitHub Copilotを使って�
 
 ## 現在の段階
 
-開発環境内で動く初期版です。[開発手順](docs/development.md#アプリの起動)で起動し、営業・運用・システム管理者の架空ロールを切り替えて操作できます。Dev Container、Issue・PRテンプレート、Copilot向け指示、Actions定義を用意しています。
+開発環境内で動く初期版です。[開発手順](docs/development.md#アプリの起動)で起動し、営業・運用・システム管理者の架空ロールを切り替えて操作できます。Dev Container、Issue・PRテンプレート、[Copilot InstructionsとSkills](docs/agentic-devops.md#開発用-instructions-と-skills)、Actions定義を用意しています。
 
 ## ドキュメント
 
