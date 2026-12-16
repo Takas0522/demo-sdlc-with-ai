@@ -8,13 +8,10 @@
     "ghcr.io/devcontainers/features/dotnet:2": {
       "version": "10.0"
     },
-    "ghcr.io/devcontainers/features/github-cli:1": {},
-    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+    "ghcr.io/devcontainers/features/github-cli:1": {}
   },
   "remoteUser": "node",
   "remoteEnv": {
-    "TESTCONTAINERS_HOST_OVERRIDE": "host.docker.internal",
-    "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE": "/var/run/docker.sock",
     "PLAYWRIGHT_BROWSERS_PATH": "/ms-playwright"
   },
   "forwardPorts": [5173, 5000],

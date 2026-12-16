@@ -41,9 +41,9 @@ AIが実装する速度だけではなく、**要求を受けてから、安全�
 | --- | --- | --- | --- |
 | P0 | Repository → Issues、Projects | 仕様リンク・受入条件・非対象・依存・検証方法を持つIssue。1 Issueをレビュー可能な縦割りにする | Issues有効を確認済み。Projectの実体・権限は未確認 |
 | P0 | リポジトリ: `.github/ISSUE_TEMPLATE/`、PRテンプレート | 受入条件、変更範囲、実行した検証、課金・権限・DB変更の影響を記載する | テンプレートは補助。人とCIが内容を確認 |
-| P0 | リポジトリ: `.github/copilot-instructions.md` | 日本語の仕様参照、React/.NET/PostgreSQL、検証、課金・権限の不変条件を簡潔に定義 | 指示は保証ではなく、テスト・保護ルールと併用 |
+| P0 | リポジトリ: `.github/copilot-instructions.md` | 日本語の仕様参照、React/.NET/SQLite、検証、課金・権限の不変条件を簡潔に定義 | 指示は保証ではなく、テスト・保護ルールと併用 |
 | P1 | リポジトリ: `.github/instructions/*.instructions.md` | 対象パス別にUI、API、DB、課金の規約を記述 | 利用するクライアントでの対応を確認 |
-| P1 | リポジトリ: `.github/workflows/copilot-setup-steps.yml` | Actionsベースのエージェント環境にNode、.NET、依存関係を準備し、セットアップ自体をテストする | **cloud sandboxには適用されない**。PostgreSQL接続やネットワークを別途確認 |
+| P1 | リポジトリ: `.github/workflows/copilot-setup-steps.yml` | Actionsベースのエージェント環境にNode、.NET、依存関係を準備し、セットアップ自体をテストする | **cloud sandboxには適用されない**。Cloud側では一時SQLiteファイルを個別に初期化する |
 | P1 | Copilot設定 / リポジトリ設定 | Copilot in the cloudを許可し、Issueからの委任、利用可能モデル、リポジトリのアクセス・ネットワークを確認 | 有料プラン・適用ポリシー・書込み権限などが必要。利用条件は環境別に確認 |
 | P2 | `.github/agents/`・`.github/skills/`・MCP設定 | 課金仕様レビューなど、繰返し発生し価値が確認できた作業から限定導入 | MCPはデータ送信先・ツール権限・承認を確認し、秘密情報を不要に渡さない |
 
@@ -56,7 +56,7 @@ AIが実装する速度だけではなく、**要求を受けてから、安全�
 | 優先 | 設定場所 / 対象 | 設定・運用案 | 前提・注意 |
 | --- | --- | --- | --- |
 | P0 | Repository → Settings → Actions | Actionsを有効化し、許可Actions・最小`GITHUB_TOKEN`権限・fork実行の承認方針を定める | 個人所有・組織で管理可能な設定が異なる |
-| P0 | `.github/workflows/` | PRごとに型チェック・lint・.NET単体・PostgreSQL統合・必要なUI/E2Eを実行し、失敗をPRへ表示 | 実装後に正確なコマンドを固定。PostgreSQL固有の制約をインメモリDBで代用しない |
+| P0 | `.github/workflows/` | PRごとに型チェック・lint・.NET単体・SQLite統合・必要なUI/E2Eを実行し、失敗をPRへ表示 | DB制約は実際のSQLiteファイルで確認する |
 | P0 | Settings → Rules → Rulesets、またはBranches | `main`への直接push制限、PR、必要なCI、レビューを設定。bypassは最小限 | 非公開リポジトリではプラン・権限を確認。レビュー必須化は独立レビュー可能な協力者が必要 |
 | P1 | `.github/CODEOWNERS`と保護ルール | 課金・権限・DBの担当者レビューを要求 | CODEOWNERSを置くだけでは強制されない。対象者のアクセス・人数を確認 |
 | P1 | Copilot code review | PRに自動または手動でレビュー依頼。指摘・根拠・テストは人が判断する | プラン・ポリシー・料金を確認。人による承認や必須CIの代替にしない |
@@ -207,14 +207,14 @@ Copilotの使用量ダッシュボード・APIは組織/Enterprise向けのも�
 | リポジトリ内構成 | Actionsの環境スモーク、アプリの検証、Copilot setup steps | 環境スモークとアプリのE2Eは別ジョブ・コマンド。GitHub上の実行・対象セッションへの適用は反映後に確認する |
 | リポジトリ内構成 | Issueの着手前チェック | [手動起動のAgentic Workflow](#e-agentic-workflowによる着手前チェック)を定義済み。認証設定・GitHub上の試行は未実施 |
 | GitHub側で確認後に設定 | Actions許可、Rulesetsまたはブランチ保護、必須チェック、レビュー、Dependabot等 | 管理者・権限・プラン・費用・組織ポリシーを確認する。定義を置いただけでは有効にならない |
-| アプリ実装 | React/.NETのビルド・lint・単体、PostgreSQLを使うアプリE2E | [開発手順](development.md#検証コマンド)を参照。実行していない検証を成功扱いしない |
+| アプリ実装 | React/.NETのビルド・lint・単体、SQLiteを使うアプリE2E | [開発手順](development.md#検証コマンド)を参照。実行していない検証を成功扱いしない |
 | リポジトリ内構成 | サービス固有のCopilot Review Instructions / Skill | `.github/` に定義。PR headで手動レビューを試し、指摘の精度を確認する |
 | GitHub側で確認後に設定 | Copilot code reviewの有効化・自動レビュー、CODEOWNERS、Agent Merge、merge queue、追加のAgentic Workflows、外部MCP | 利用条件・コスト・権限とレビュー体制を確認し、必要なものだけ別途導入する |
 | 初期デモ対象外 | 本番認証・配備、決済・会計連携、実サービス提供 | 既存の要件に従い実施しない |
 
 ### 開発用 Instructions と Skills
 
-[リポジトリ共通の指示](../.github/copilot-instructions.md)には全変更で守るルールを置く。[パス別 Instructions](../.github/instructions/)には React / TypeScript、ASP.NET Core、PostgreSQL、Playwright の規約を置き、`applyTo` の対象ファイルを扱うときに適用する。[クライアント別の対応表](https://docs.github.com/en/copilot/reference/custom-instructions-support)を確認し、自動適用されない環境では対象の指示ファイルを明示して参照する。Copilotアプリでは [`.github/github-app.yml`](../.github/github-app.yml) が共通指示を案内する。アプリが設定の確認を求めた場合は内容をレビューして承認する。
+[リポジトリ共通の指示](../.github/copilot-instructions.md)には全変更で守るルールを置く。[パス別 Instructions](../.github/instructions/)には React / TypeScript、ASP.NET Core、SQLite、Playwright の規約を置き、`applyTo` の対象ファイルを扱うときに適用する。[クライアント別の対応表](https://docs.github.com/en/copilot/reference/custom-instructions-support)を確認し、自動適用されない環境では対象の指示ファイルを明示して参照する。Copilotアプリでは [`.github/github-app.yml`](../.github/github-app.yml) が共通指示を案内する。アプリが設定の確認を求めた場合は内容をレビューして承認する。
 
 反復する作業手順は [Agent Skills仕様](https://agentskills.io/specification) に沿い、`description` に利用条件を記述する。対応クライアントでは依頼に応じて読み込まれる。明示的に使う場合は、たとえば次のように依頼する。
 

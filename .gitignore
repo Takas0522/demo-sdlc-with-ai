@@ -4,6 +4,8 @@ test-results/
 bin/
 obj/
 dist/
+*.sqlite
+*.sqlite-*
 .env
 .env.*
 !.env.example

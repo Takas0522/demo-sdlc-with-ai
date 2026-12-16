@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dapper;
-using Npgsql;
 
 namespace Saas.Api;
 
@@ -11,7 +10,7 @@ public static class CatalogEndpoints
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private const string PlanColumns = """
         id, service_id AS ServiceId, version, state, available_month AS AvailableMonth,
-        definition::text AS Definition, name, unit_label AS UnitLabel
+        definition AS Definition, name, unit_label AS UnitLabel
         """;
 
     public static void MapCatalog(this RouteGroupBuilder api)
@@ -49,8 +48,8 @@ public static class CatalogEndpoints
         return await Db.Tx(db, async tx =>
         {
             var service = await db.QuerySingleOrDefaultAsync<ServiceRow>(new CommandDefinition("""
-                SELECT id, code, name, metric, offered FROM services WHERE id = @id FOR UPDATE
-                """, new { id }, tx, cancellationToken: ct));
+                SELECT id, code, name, metric, offered FROM services WHERE id = @Id
+                """, new { Id = id }, tx, cancellationToken: ct));
             if (service is null)
                 throw Rule.Missing("service_not_found", "サービスが見つかりません。");
 
@@ -62,14 +61,14 @@ public static class CatalogEndpoints
 
             var row = await db.QuerySingleAsync<PlanRow>(new CommandDefinition($"""
                 INSERT INTO price_plan_versions (id, service_id, version, state, available_month, definition, name, unit_label)
-                VALUES (@planId, @id, (SELECT COALESCE(MAX(version), 0) + 1 FROM price_plan_versions WHERE service_id = @id),
-                        'Draft', @month, CAST(@definition AS jsonb), @name, @unitLabel)
+                VALUES (@PlanId, @Id, (SELECT COALESCE(MAX(version), 0) + 1 FROM price_plan_versions WHERE service_id = @Id),
+                        'Draft', @Month, @Definition, @Name, @UnitLabel)
                 RETURNING {PlanColumns}
                 """, new
                 {
-                    planId = Guid.NewGuid(), id, month,
-                    definition = StoreDefinition(request.Definition!),
-                    name = request.Name.Trim(), unitLabel = request.UnitLabel.Trim()
+                    PlanId = Guid.NewGuid(), Id = id, Month = month,
+                    Definition = StoreDefinition(request.Definition!),
+                    Name = request.Name.Trim(), UnitLabel = request.UnitLabel.Trim()
                 }, tx, cancellationToken: ct));
             var result = PlanView(row);
             await Db.Audit(db, tx, ctx, "price_plan_version.create", "PricePlanVersion", row.Id, null, result, now);
@@ -83,8 +82,8 @@ public static class CatalogEndpoints
         return await Db.Tx(db, async tx =>
         {
             var row = await db.QuerySingleOrDefaultAsync<PlanRow>(new CommandDefinition($"""
-                SELECT {PlanColumns} FROM price_plan_versions WHERE id = @id FOR UPDATE
-                """, new { id }, tx, cancellationToken: ct));
+                SELECT {PlanColumns} FROM price_plan_versions WHERE id = @Id
+                """, new { Id = id }, tx, cancellationToken: ct));
             if (row is null)
                 throw Rule.Missing("price_plan_not_found", "料金プラン版が見つかりません。");
             if (row.State != "Draft")
@@ -113,9 +112,9 @@ public static class CatalogEndpoints
                 throw Rule.Bad("invalid_price_definition", problem);
 
             var published = await db.QuerySingleAsync<PlanRow>(new CommandDefinition($"""
-                UPDATE price_plan_versions SET state = 'Published' WHERE id = @id AND state = 'Draft'
+                UPDATE price_plan_versions SET state = 'Published' WHERE id = @Id AND state = 'Draft'
                 RETURNING {PlanColumns}
-                """, new { id }, tx, cancellationToken: ct));
+                """, new { Id = id }, tx, cancellationToken: ct));
             var result = PlanView(published);
             await Db.Audit(db, tx, ctx, "price_plan_version.publish", "PricePlanVersion", id, PlanView(row), result, now);
             return Results.Ok(result);
@@ -140,18 +139,10 @@ public static class CatalogEndpoints
         await using var db = await store.Open(ct);
         return await Db.Tx(db, async tx =>
         {
-            var tenantId = await db.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition("""
-                SELECT tenant_id FROM subscriptions WHERE id = @id
-                """, new { id }, tx, cancellationToken: ct));
-            if (tenantId is null)
-                throw Rule.Missing("subscription_not_found", "サービス契約が見つかりません。");
-
-            await Db.LockTenant(db, tx, tenantId.Value);
-            await Db.LockMonth(db, tx, tenantId.Value, month);
             var subscription = await db.QuerySingleOrDefaultAsync<SubscriptionRow>(new CommandDefinition("""
                 SELECT id, tenant_id AS TenantId, service_id AS ServiceId, started_at AS StartedAt, ends_at AS EndsAt, version
-                FROM subscriptions WHERE id = @id AND tenant_id = @tenantId FOR UPDATE
-                """, new { id, tenantId }, tx, cancellationToken: ct));
+                FROM subscriptions WHERE id = @Id
+                """, new { Id = id }, tx, cancellationToken: ct));
             if (subscription is null)
                 throw Rule.Missing("subscription_not_found", "サービス契約が見つかりません。");
             if (version is not null && version != subscription.Version)
@@ -160,32 +151,31 @@ public static class CatalogEndpoints
             var now = time.GetUtcNow();
             if (month <= Clock.Month(now))
                 throw Rule.Bad("invalid_month", "対象月は翌月以降にしてください。");
-            var boundary = Clock.Start(month).UtcDateTime;
+            var boundary = Clock.Start(month);
             if (boundary <= subscription.StartedAt || subscription.EndsAt <= boundary)
                 throw Rule.Conflict("outside_subscription_period", "対象月の月初が契約の有効期間に含まれていません。");
             if (planId is null && subscription.EndsAt is not null)
                 throw Rule.Conflict("termination_already_scheduled", "既存の終了予約は変更できません。");
 
-            // Billing close also takes the tenant lock, so the affected range cannot close during this update.
             var closed = await db.ExecuteScalarAsync<bool>(new CommandDefinition("""
                 SELECT EXISTS (SELECT 1 FROM billing_periods
-                    WHERE tenant_id = @tenantId AND month >= @month
-                      AND (CAST(@endMonth AS date) IS NULL OR month < @endMonth) AND state = 'Closed')
+                    WHERE tenant_id = @TenantId AND month >= @Month
+                      AND (@EndMonth IS NULL OR month < @EndMonth) AND state = 'Closed')
                 """, new
                 {
-                    tenantId, month,
-                    endMonth = subscription.EndsAt is { } end ? Clock.Month(end) : (DateOnly?)null
+                    subscription.TenantId, Month = month,
+                    EndMonth = subscription.EndsAt is { } end ? Clock.Month(end) : (DateOnly?)null
                 }, tx, cancellationToken: ct));
             if (closed)
                 throw Rule.Conflict("billing_period_closed", "変更対象に締め済みの請求月が含まれています。");
 
             var tail = await db.QuerySingleOrDefaultAsync<AssignmentRow>(new CommandDefinition("""
                 SELECT price_plan_version_id AS PricePlanVersionId, starts_at AS StartsAt, ends_at AS EndsAt
-                FROM subscription_price_assignments WHERE subscription_id = @id ORDER BY starts_at DESC LIMIT 1
-                """, new { id }, tx, cancellationToken: ct));
+                FROM subscription_price_assignments WHERE subscription_id = @Id ORDER BY starts_at DESC LIMIT 1
+                """, new { Id = id }, tx, cancellationToken: ct));
             if (tail is null || tail.EndsAt != subscription.EndsAt)
                 throw Rule.Conflict("invalid_price_history", "契約の料金適用期間に不整合があります。");
-            if (planId is not null && tail.StartsAt > now.UtcDateTime)
+            if (planId is not null && tail.StartsAt > now)
                 throw Rule.Conflict("price_change_already_scheduled", "既に将来の料金変更が予約されています。");
             if (tail.StartsAt >= boundary)
                 throw Rule.Conflict("price_change_after_termination", "終了月は予約済みの料金変更月より後にしてください。");
@@ -193,8 +183,8 @@ public static class CatalogEndpoints
             if (planId is { } targetId)
             {
                 var plan = await db.QuerySingleOrDefaultAsync<PlanRow>(new CommandDefinition($"""
-                    SELECT {PlanColumns} FROM price_plan_versions WHERE id = @targetId AND service_id = @ServiceId
-                    """, new { targetId, subscription.ServiceId }, tx, cancellationToken: ct));
+                    SELECT {PlanColumns} FROM price_plan_versions WHERE id = @TargetId AND service_id = @ServiceId
+                    """, new { TargetId = targetId, subscription.ServiceId }, tx, cancellationToken: ct));
                 if (plan is null)
                     throw Rule.Missing("price_plan_not_found", "このサービスに指定された料金プラン版が見つかりません。");
                 if (plan.State != "Published" || plan.AvailableMonth > month)
@@ -203,27 +193,27 @@ public static class CatalogEndpoints
 
             var newEndsAt = planId is null ? boundary : subscription.EndsAt;
             var newVersion = await db.QuerySingleOrDefaultAsync<int?>(new CommandDefinition("""
-                UPDATE subscriptions SET ends_at = @newEndsAt, version = version + 1
-                WHERE id = @id AND version = @Version
+                UPDATE subscriptions SET ends_at = @NewEndsAt, version = version + 1
+                WHERE id = @Id AND version = @Version
                 RETURNING version
-                """, new { id, newEndsAt, subscription.Version }, tx, cancellationToken: ct));
+                """, new { Id = id, NewEndsAt = newEndsAt, subscription.Version }, tx, cancellationToken: ct));
             if (newVersion is null)
                 throw Rule.Conflict("version_conflict", "契約が更新されています。読み直してから操作してください。");
 
             await db.ExecuteAsync(new CommandDefinition("""
-                UPDATE subscription_price_assignments SET ends_at = @boundary
-                WHERE subscription_id = @id AND starts_at = @StartsAt
-                """, new { id, boundary, tail.StartsAt }, tx, cancellationToken: ct));
+                UPDATE subscription_price_assignments SET ends_at = @Boundary
+                WHERE subscription_id = @Id AND starts_at = @StartsAt
+                """, new { Id = id, Boundary = boundary, tail.StartsAt }, tx, cancellationToken: ct));
 
             var previous = new { subscription.EndsAt, subscription.Version, priceAssignment = tail };
             if (planId is { } newPlanId)
             {
-                var next = new AssignmentRow(newPlanId, boundary, newEndsAt);
+                var next = new AssignmentRow { PricePlanVersionId = newPlanId, StartsAt = boundary, EndsAt = newEndsAt };
                 await db.ExecuteAsync(new CommandDefinition("""
                     INSERT INTO subscription_price_assignments (subscription_id, price_plan_version_id, starts_at, ends_at)
-                    VALUES (@id, @PricePlanVersionId, @StartsAt, @EndsAt)
-                    """, new { id, next.PricePlanVersionId, next.StartsAt, next.EndsAt }, tx, cancellationToken: ct));
-                    var result = new { id, pricePlanVersionId = newPlanId, month = Clock.Format(month), startsAt = boundary, version = newVersion.Value };
+                    VALUES (@Id, @PricePlanVersionId, @StartsAt, @EndsAt)
+                    """, new { Id = id, next.PricePlanVersionId, next.StartsAt, next.EndsAt }, tx, cancellationToken: ct));
+                var result = new { id, pricePlanVersionId = newPlanId, month = Clock.Format(month), startsAt = boundary, version = newVersion.Value };
                 await Db.Audit(db, tx, ctx, "subscription.schedule_price_change", "Subscription", id, previous,
                     new { version = newVersion.Value, endsAt = newEndsAt, priceAssignment = tail with { EndsAt = boundary }, newAssignment = next }, now);
                 return Results.Ok(result);
@@ -339,10 +329,15 @@ public static class CatalogEndpoints
         public Guid Id { get; set; }
         public Guid TenantId { get; set; }
         public Guid ServiceId { get; set; }
-        public DateTime StartedAt { get; set; }
-        public DateTime? EndsAt { get; set; }
+        public DateTimeOffset StartedAt { get; set; }
+        public DateTimeOffset? EndsAt { get; set; }
         public int Version { get; set; }
     }
 
-    private sealed record AssignmentRow(Guid PricePlanVersionId, DateTime StartsAt, DateTime? EndsAt);
+    private sealed record AssignmentRow
+    {
+        public Guid PricePlanVersionId { get; set; }
+        public DateTimeOffset StartsAt { get; set; }
+        public DateTimeOffset? EndsAt { get; set; }
+    }
 }

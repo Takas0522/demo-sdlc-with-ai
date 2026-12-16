@@ -8,17 +8,17 @@
 flowchart LR
     U[社内担当者] --> WEB[React / TypeScript]
     WEB --> API[ASP.NET Core / .NET 10]
-    API --> DB[(PostgreSQL)]
+    API --> DB[(SQLite)]
     API --> CALC[課金ドメインロジック]
     API --> GEN[開発用の疑似実績生成]
 ```
 
 - フロントエンド: React、TypeScript、Vite。
-- バックエンド: .NET 10 / ASP.NET Core Minimal API、NpgsqlとDapper、SQLマイグレーション。PostgreSQL固有の制約と排他を明示する。
-- PostgreSQLは単一DB・共有スキーマとし、テナント関連データをTenantIdまたは契約の関連で識別する。
+- バックエンド: .NET 10 / ASP.NET Core Minimal API、Microsoft.Data.SqliteとDapper、SQLマイグレーション。
+- SQLiteは単一ファイル・共有スキーマとし、テナント関連データをTenantIdまたは契約の関連で識別する。
 - 初期版はモジュール分割した単一API。マイクロサービス、メッセージブローカー、分散トランザクションは導入しない。
 - OpenAPIをAPI契約とし、フロントエンドとの型の整合を検証する。
-- ローカルはDev Container内でWeb・APIを開発し、Docker Compose上のPostgreSQLに接続する。[開発環境](development.md)を参照。本番環境へのデプロイは想定しない。
+- Web・APIはホストまたは任意のDev Containerで動かせる。DBサーバーを起動する必要はない。[開発環境](development.md)を参照。本番環境へのデプロイは想定しない。
 
 ### UIの方針
 
@@ -95,10 +95,10 @@ APIのエンドポイント・ユースケース・ドメインルール・永�
 
 - [ドメインの不変条件](domain-model.md#4-不変条件)はアプリの検証とDB制約の両方で保護する。
 - 受注明細ID、イベントID、請求のテナント・月などに一意制約を設ける。
-- PostgreSQLの制約違反は適切な業務エラーへ変換する。例外を広く握り潰さない。
-- [ロック順序](domain-model.md#5-履歴と同時実行)を共有ヘルパーで統一し、操作ごとに別の排他方式を持たせない。
+- SQLiteの制約違反は適切な業務エラーへ変換する。外部キーは接続ごとに有効にする。
+- 更新は共通ヘルパーで `BEGIN IMMEDIATE` 相当のトランザクションを開始し、書き込み権を得た後に前提を検証する。デモでは同時書き込みをDBファイル全体で直列化する。
 - 時刻はサーバーで決定し、テストでは.NETの`TimeProvider`等で固定する。ブラウザ時刻で課金開始・締め可否を決定しない。
-- プラン定義の金額はPostgreSQLの`jsonb`数値（`numeric`）と.NETの`decimal`で扱い、APIに返す単価は十進文字列にする。
+- 時刻は固定幅のUTC文字列、年月日と請求月はISO日付、確定金額は整数円で保存する。プラン定義のJSONはテキストで保存し、金額は.NETの`decimal`で読み取り、APIに返す単価は十進文字列にする。
 - DBマイグレーションと架空seedは分離する。seedは開発用コマンドに限定し、既存DBを自動初期化しない。
 
 ## 6. 検証方針
@@ -107,9 +107,9 @@ APIのエンドポイント・ユースケース・ドメインルール・永�
 | --- | --- |
 | React単体（Vitest + Testing Library） | 請求画面の月次締め操作の表示条件、競合時の再読み込み案内 |
 | .NET単体（xUnit） | 料金計算の4方式、段階・ブロック・ユニーク集計、端数、JST月境界、無効料金 |
-| PostgreSQL / API統合（Playwright + Testcontainers） | 権限・CSRF、冪等性、同時有効化・締め、監査ロールバック、制約 |
+| SQLite / API統合（Playwright） | 権限・CSRF、冪等性、同時有効化・締め、監査ロールバック、制約 |
 | ブラウザーE2E（Playwright） | 営業の顧客・受注から運用の開設・有効化まで、利用実績生成・再送・請求確定・再表示、画面スクロール |
 
-Reactの単体テストはAPIをモックし、DockerやDBなしで実行する。操作フローはブラウザーE2Eで検証する。E2EのDBはTestcontainersで開発DBから分離する。DB固有の整合性検証をインメモリDBで代用しない。
+Reactの単体テストはAPIをモックし、操作フローはブラウザーE2Eで検証する。E2Eは開発DBを使わず、テストごとに独立したSQLiteファイルを使う。
 
 環境スモークとアプリのビルド・テストコマンドは[開発手順](development.md#検証コマンド)に記載する。

@@ -5,9 +5,15 @@ using Dapper;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using Saas.Api;
 
 DefaultTypeMap.MatchNamesWithUnderscores = true;
+SqlMapper.RemoveTypeMap(typeof(Guid));
+SqlMapper.RemoveTypeMap(typeof(Guid?));
+SqlMapper.RemoveTypeMap(typeof(DateTimeOffset));
+SqlMapper.RemoveTypeMap(typeof(DateTimeOffset?));
+SqlMapper.AddTypeHandler(new GuidHandler());
 SqlMapper.AddTypeHandler(new DateOnlyHandler());
 SqlMapper.AddTypeHandler(new UtcTimestampHandler());
 
@@ -16,7 +22,8 @@ if (!builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>
     throw new InvalidOperationException("Demo authentication is available only in Development.");
 
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton(new Db(builder.Configuration.GetConnectionString("Saas")));
+builder.Services.AddSingleton(new Db(builder.Configuration.GetConnectionString("Saas") ??
+    (builder.Environment.IsDevelopment() ? "Data Source=saas-demo.sqlite" : null)));
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<DemoTickets>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
@@ -63,8 +70,7 @@ app.Use(async (ctx, next) =>
     {
         await Rule.Write(ctx, 400, "invalid_request", "入力形式が正しくありません。");
     }
-    catch (Npgsql.PostgresException error) when (!ctx.Response.HasStarted &&
-        error.SqlState is "23505" or "23503" or "23514" or "23P01" or "40001" or "40P01")
+    catch (SqliteException error) when (!ctx.Response.HasStarted && error.SqliteErrorCode is 5 or 6 or 19)
     {
         await Rule.Write(ctx, 409, "data_conflict", "状態または登録内容が競合しました。最新の内容を読み直してください。");
     }
@@ -106,7 +112,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/health/ready", async (Db db, CancellationToken ct) =>
 {
     await using var connection = await db.Open(ct);
-    await connection.ExecuteScalarAsync<int>("SELECT count(*)::int FROM schema_migrations");
+    await connection.ExecuteScalarAsync<int>("SELECT count(*) FROM schema_migrations");
     return Results.Ok(new { status = "ready" });
 });
 app.MapOpenApi();
@@ -137,9 +143,9 @@ api.MapGet("/audit-logs", async (Db db, int? page, int? pageSize, CancellationTo
     var (skip, take) = Db.Paging(page, pageSize);
     await using var connection = await db.Open(ct);
     var rows = await connection.QueryAsync<AuditRow>("""
-        SELECT id,actor,operation,entity,entity_id,occurred_at,before_data::text,after_data::text,correlation_id
-        FROM audit_logs ORDER BY occurred_at DESC,id LIMIT @take OFFSET @skip
-        """, new { take, skip });
+        SELECT id,actor,operation,entity,entity_id,occurred_at,before_data,after_data,correlation_id
+        FROM audit_logs ORDER BY occurred_at DESC,id LIMIT @Take OFFSET @Skip
+        """, new { Take = take, Skip = skip });
     return Results.Ok(rows.Select(row => new
     {
         row.Id, row.Actor, row.Operation, row.Entity, row.EntityId, row.OccurredAt, row.CorrelationId,

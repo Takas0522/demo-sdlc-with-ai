@@ -1,7 +1,7 @@
 // @ts-check
 const { randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
-const { Client } = require("pg");
+const { DatabaseSync } = require("node:sqlite");
 const { test, expect, startProcess, apiDll } = require("./app.fixture");
 
 const demoMonth = "2026-11";
@@ -128,22 +128,52 @@ test("production OpenAPI does not expose development mutations", async () => {
 test("close rolls back on audit failure and finalized records cannot be rewritten", async ({ app, request }) => {
   const api = await session(request, app, "Operations");
   const tenant = await demoTenant(api);
-  const db = new Client({ connectionString: app.databaseUri });
-  await db.connect();
+  const db = new DatabaseSync(app.databasePath);
   try {
     const close = `/tenants/${tenant.id}/billing-periods/2026-11/close`;
-    await db.query("ALTER TABLE audit_logs ADD CONSTRAINT test_audit_failure CHECK (operation <> 'CloseBillingPeriod') NOT VALID");
+    db.exec(`CREATE TRIGGER test_audit_failure BEFORE INSERT ON audit_logs
+      WHEN NEW.operation = 'CloseBillingPeriod' BEGIN SELECT RAISE(ABORT, 'test audit failure'); END;`);
     await json(await api.post(close, {}), 409);
     expect(await json(await api.get(`/tenants/${tenant.id}/billing-preview?month=2026-11`)))
       .toMatchObject({ state: "Open", total: 40425 });
     expect(await json(await api.get(`/tenants/${tenant.id}/invoices`))).toEqual([]);
-    await db.query("ALTER TABLE audit_logs DROP CONSTRAINT test_audit_failure");
+    db.exec("DROP TRIGGER test_audit_failure");
     const invoice = await json(await api.post(close, {}));
-    await expect(db.query("UPDATE invoices SET closed_at = now() WHERE id = $1", [invoice.id]))
-      .rejects.toMatchObject({ code: "23514" });
+    expect(() => db.prepare("UPDATE invoices SET closed_at = CURRENT_TIMESTAMP WHERE id = ?").run(invoice.id))
+      .toThrow("Billing history is immutable");
+    expect(() => db.prepare("DELETE FROM invoice_lines WHERE invoice_id = ?").run(invoice.id))
+      .toThrow("Billing history is immutable");
     expect(await json(await api.get(`/invoices/${invoice.id}`))).toEqual(invoice);
   } finally {
-    await db.end();
+    db.close();
+  }
+});
+
+test("SQLite rejects overlapping history and accepts adjacent half-open periods", async ({ app, request }) => {
+  const api = await session(request, app, "Operations");
+  const tenant = await demoTenant(api);
+  const flow = tenant.subscriptions.find((/** @type {{serviceCode:string}} */ item) => item.serviceCode === "FLOW");
+  const db = new DatabaseSync(app.databasePath);
+  const start = "2026-11-01T00:00:00.0000000+00:00";
+  const next = "2026-12-01T00:00:00.0000000+00:00";
+  try {
+    const state = db.prepare("INSERT INTO tenant_state_history VALUES (?, 'Active', ?, ?)");
+    expect(() => state.run(tenant.id, start, next)).toThrow("tenant_state_overlap");
+    db.prepare("UPDATE tenant_state_history SET ended_at = ? WHERE tenant_id = ? AND ended_at IS NULL").run(next, tenant.id);
+    state.run(tenant.id, next, null);
+    expect(() => db.prepare("UPDATE tenant_state_history SET ended_at = ? WHERE tenant_id = ? AND started_at = ?")
+      .run("2026-12-01T00:00:00.0000001+00:00", tenant.id, start)).toThrow("tenant_state_overlap");
+
+    const assignment = db.prepare(`INSERT INTO subscription_price_assignments
+      SELECT subscription_id, price_plan_version_id, ?, NULL
+      FROM subscription_price_assignments WHERE subscription_id = ? AND starts_at = ?`);
+    expect(() => assignment.run(next, flow.id, start)).toThrow("assignment_overlap");
+    db.prepare("UPDATE subscription_price_assignments SET ends_at = ? WHERE subscription_id = ?").run(next, flow.id);
+    assignment.run(next, flow.id, start);
+    expect(() => db.prepare("UPDATE subscription_price_assignments SET ends_at = NULL WHERE subscription_id = ? AND starts_at = ?")
+      .run(flow.id, start)).toThrow("assignment_overlap");
+  } finally {
+    db.close();
   }
 });
 
@@ -173,31 +203,21 @@ test("demo portfolio shows varied work and preserves existing changes on reseed"
     expect.objectContaining({ actor: "demo:seed", operation: "CloseBillingPeriod", entityId: invoice.id }),
   ]));
 
-  const db = new Client({ connectionString: app.databaseUri });
-  await db.connect();
+  const db = new DatabaseSync(app.databasePath);
   try {
-    await db.query("UPDATE tenants SET name = $1, code = 'sample-kohaku-hq' WHERE id = $2", ["運用で変更した名称", tenant.id]);
-    await db.query("UPDATE customers SET code = 'SAMPLE-KOHAKU' WHERE id = $1", [tenant.customerId]);
-    await db.query("UPDATE customers SET code = 'C0001' WHERE code = 'C0002'");
+    db.prepare("UPDATE tenants SET name = ?, code = 'custom-kohaku-hq' WHERE id = ?").run("運用で変更した名称", tenant.id);
+    db.prepare("UPDATE customers SET code = 'CUSTOM-KOHAKU' WHERE id = ?").run(tenant.customerId);
+    db.exec("UPDATE customers SET code = 'C0001' WHERE code = 'C0002'");
   } finally {
-    await db.end();
+    db.close();
   }
   await app.seed();
   expect(await json(await api.get(`${path}/invoices`))).toEqual(invoices);
   expect(await json(await api.get(usagePath))).toEqual(usage);
-  expect(await json(await api.get(path))).toMatchObject({ name: "運用で変更した名称", code: "kohaku-hq" });
-  expect(await json(await api.get(`/customers/${tenant.customerId}`))).toHaveProperty("code", "SAMPLE-KOHAKU");
-  const conflictDb = new Client({ connectionString: app.databaseUri });
-  await conflictDb.connect();
-  try {
-    await conflictDb.query("UPDATE customers SET code = 'C0002' WHERE code = 'C0001'");
-  } finally {
-    await conflictDb.end();
-  }
-  await app.seed();
   const updatedTenant = await json(await api.get(path));
   const updatedCustomer = await json(await api.get(`/customers/${tenant.customerId}`));
-  expect(updatedCustomer).toHaveProperty("code", "C0001");
+  expect(updatedTenant).toMatchObject({ name: "運用で変更した名称", code: "custom-kohaku-hq" });
+  expect(updatedCustomer).toHaveProperty("code", "CUSTOM-KOHAKU");
   await app.seed();
   expect(await json(await api.get(path))).toEqual(updatedTenant);
   expect(await json(await api.get(`/customers/${tenant.customerId}`))).toEqual(updatedCustomer);

@@ -1,26 +1,24 @@
 // @ts-check
 const { test, expect } = require("@playwright/test");
-const { PostgreSqlContainer } = require("@testcontainers/postgresql");
-const { Client } = require("pg");
+const { mkdtemp, rm } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
 
-test("Chromium and an isolated PostgreSQL container are available", async ({ page }) => {
-  const database = await new PostgreSqlContainer("postgres:16")
-    .withDatabase("saas_e2e")
-    .start();
-
+test("Chromium and isolated SQLite file storage are available", async ({ page }) => {
+  const directory = await mkdtemp(join(tmpdir(), "saas-smoke-"));
   try {
-    const client = new Client({ connectionString: database.getConnectionUri() });
-    await client.connect();
+    const db = new DatabaseSync(join(directory, "smoke.sqlite"));
     try {
-      const result = await client.query("SELECT current_database() AS name");
-      expect(result.rows[0].name).toBe("saas_e2e");
+      db.exec("CREATE TABLE smoke (id INTEGER PRIMARY KEY); INSERT INTO smoke VALUES (1);");
+      expect(db.prepare("SELECT id FROM smoke").get()?.id).toBe(1);
     } finally {
-      await client.end();
+      db.close();
     }
 
     await page.setContent("<h1>Development environment ready</h1>");
     await expect(page.getByRole("heading")).toHaveText("Development environment ready");
   } finally {
-    await database.stop();
+    await rm(directory, { recursive: true, force: true });
   }
 });

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Dapper;
-using Npgsql;
+using Microsoft.Data.Sqlite;
 
 namespace Saas.Api;
 
@@ -54,17 +54,16 @@ public static partial class BillingEndpoints
         });
 
     private static async Task<IResult> ReadMonth(Guid tenantId, string? month, Db store, CancellationToken ct,
-        Func<NpgsqlConnection, NpgsqlTransaction, DateOnly, string, Task<IResult>> work)
+        Func<SqliteConnection, SqliteTransaction, DateOnly, string, Task<IResult>> work)
     {
         var period = Clock.ParseMonth(month);
         await using var db = await store.Open(ct);
         return await BillingResult(() => Db.Tx(db, async tx =>
         {
-            await Db.LockTenant(db, tx, tenantId);
-            await Db.LockMonth(db, tx, tenantId, period);
+            await Db.RequireTenant(db, tx, tenantId);
             var state = await PeriodState(db, tx, tenantId, period);
             return await work(db, tx, period, state);
-        }));
+        }, readOnly: true));
     }
 
     private static async Task<IResult> Close(
@@ -76,11 +75,10 @@ public static partial class BillingEndpoints
             ClosePeriod(db, tx, id, period, clock, ctx.User.Identity?.Name ?? "demo", ctx.TraceIdentifier)));
     }
 
-    internal static async Task<IResult> ClosePeriod(NpgsqlConnection db, NpgsqlTransaction tx,
+    internal static async Task<IResult> ClosePeriod(SqliteConnection db, SqliteTransaction tx,
         Guid tenantId, DateOnly period, TimeProvider clock, string actor, string correlationId)
     {
-        await Db.LockTenant(db, tx, tenantId);
-        await Db.LockMonth(db, tx, tenantId, period);
+        await Db.RequireTenant(db, tx, tenantId);
 
         var args = new { TenantId = tenantId, Period = period };
         var state = await PeriodState(db, tx, tenantId, period);
@@ -106,8 +104,8 @@ public static partial class BillingEndpoints
         var invoice = await db.QuerySingleAsync<InvoiceHeader>("""
             insert into invoices (id, tenant_id, month, subtotal, tax, total, closed_at)
             values (@Id, @TenantId, @Period, @Subtotal, @Tax, @Total, @ClosedAt)
-            returning id, tenant_id as TenantId, to_char(month, 'YYYY-MM') as Month,
-                      subtotal, tax, total, tax_rate::text as TaxRate, closed_at as ClosedAt
+            returning id, tenant_id as TenantId, substr(month, 1, 7) as Month,
+                      subtotal, tax, total, tax_rate as TaxRate, closed_at as ClosedAt
             """, new
         {
             Id = invoiceId,
@@ -119,20 +117,17 @@ public static partial class BillingEndpoints
             ClosedAt = now.ToUniversalTime()
         }, tx);
 
-        if (calculation.Lines.Length > 0)
-            await db.ExecuteAsync("""
-                insert into invoice_lines (id, invoice_id, subscription_id, price_plan_version_id, snapshot)
-                select id, @InvoiceId, subscription_id, plan_id, snapshot::jsonb
-                from unnest(@Ids, @SubscriptionIds, @PlanIds, @Snapshots)
-                    as lines(id, subscription_id, plan_id, snapshot)
-                """, new
+        await db.ExecuteAsync("""
+            insert into invoice_lines (id, invoice_id, subscription_id, price_plan_version_id, snapshot)
+            values (@Id, @InvoiceId, @SubscriptionId, @PricePlanVersionId, @Snapshot)
+            """, calculation.Lines.Select(line => new
             {
+                Id = Guid.NewGuid(),
                 InvoiceId = invoiceId,
-                Ids = calculation.Lines.Select(_ => Guid.NewGuid()).ToArray(),
-                SubscriptionIds = calculation.Lines.Select(line => line.SubscriptionId).ToArray(),
-                PlanIds = calculation.Lines.Select(line => line.PricePlanVersionId).ToArray(),
-                Snapshots = calculation.Lines.Select(Db.Json).ToArray()
-            }, tx);
+                line.SubscriptionId,
+                line.PricePlanVersionId,
+                Snapshot = Db.Json(line)
+            }), tx);
 
         await db.ExecuteAsync("""
             update billing_periods set state = 'Closed'
@@ -151,7 +146,7 @@ public static partial class BillingEndpoints
         if (!await db.ExecuteScalarAsync<bool>("select exists (select 1 from tenants where id = @Id)", new { Id = id }))
             throw Rule.Missing("tenant_not_found", "テナントが見つかりません。");
         var invoices = await db.QueryAsync<InvoiceHeader>(InvoiceHeaderSql +
-            " where tenant_id = @Id order by month desc, id limit @Take offset @Skip", new { Id = id, take, skip });
+            " where tenant_id = @Id order by month desc, id limit @Take offset @Skip", new { Id = id, Take = take, Skip = skip });
         return Results.Ok(invoices);
     }
 
@@ -163,10 +158,10 @@ public static partial class BillingEndpoints
         return await InvoiceResult(db, invoice, null);
     }
 
-    private static async Task<IResult> InvoiceResult(NpgsqlConnection db, InvoiceHeader invoice, NpgsqlTransaction? tx)
+    private static async Task<IResult> InvoiceResult(SqliteConnection db, InvoiceHeader invoice, SqliteTransaction? tx)
     {
         var snapshots = await db.QueryAsync<string>("""
-            select snapshot::text from invoice_lines where invoice_id = @Id
+            select snapshot from invoice_lines where invoice_id = @Id
             order by snapshot ->> 'serviceCode', subscription_id
             """, new { invoice.Id }, tx);
         return FinalizedInvoice(invoice, snapshots.Select(Db.ReadJson).ToArray());
@@ -187,7 +182,7 @@ public static partial class BillingEndpoints
         lines
     });
 
-    private static async Task<MonthCalculation> CalculateMonth(NpgsqlConnection db, NpgsqlTransaction tx, Guid tenantId, DateOnly period)
+    private static async Task<MonthCalculation> CalculateMonth(SqliteConnection db, SqliteTransaction tx, Guid tenantId, DateOnly period)
     {
         var rows = await ReadMonthlyRows(db, tx, tenantId, period);
         List<InvoiceLine> lines = [];
@@ -231,43 +226,43 @@ public static partial class BillingEndpoints
     }
 
     private static Task<IEnumerable<MonthlyRow>> ReadMonthlyRows(
-        NpgsqlConnection db, NpgsqlTransaction tx, Guid tenantId, DateOnly period)
+        SqliteConnection db, SqliteTransaction tx, Guid tenantId, DateOnly period)
     {
         var from = Clock.Start(period);
         var to = Clock.Start(period.AddMonths(1));
         return db.QueryAsync<MonthlyRow>("""
+            with monthly as (
+                select id, service_id, max(started_at, @From) as starts, min(coalesce(ends_at, @To), @To) as ends
+                from subscriptions
+                where tenant_id = @TenantId and started_at < @To and (ends_at is null or ends_at > @From)
+            ), assignments as (
+                select sub.id, pa.price_plan_version_id,
+                       count(*) over (partition by sub.id) as AssignmentCount,
+                       row_number() over (partition by sub.id order by pa.starts_at) as rank,
+                       pa.starts_at <= sub.starts and (pa.ends_at is null or pa.ends_at >= sub.ends) as PriceCoversPeriod
+                from monthly sub join subscription_price_assignments pa on pa.subscription_id = sub.id
+                where pa.starts_at < sub.ends and (pa.ends_at is null or pa.ends_at > sub.starts)
+            ), usage as (
+                select sub.id, count(e.id) as EventCount,
+                       case when svc.metric = 'active_user' then count(distinct e.user_id)
+                            else coalesce(sum(e.quantity), 0) end as Quantity
+                from monthly sub join services svc on svc.id = sub.service_id
+                left join usage_events e on e.subscription_id = sub.id and e.metric = svc.metric
+                       and e.occurred_at >= sub.starts and e.occurred_at < sub.ends
+                group by sub.id
+            )
             select sub.id as SubscriptionId, svc.id as ServiceId, svc.code as ServiceCode,
                    svc.name as ServiceName, svc.metric, usage.EventCount, usage.Quantity,
                    plan.id as PricePlanVersionId, plan.version as PricePlanVersion,
                    plan.name as PricePlanName, plan.unit_label as UnitLabel,
-                   plan.definition::text as Definition, coalesce(assignment.AssignmentCount, 0) as AssignmentCount,
+                   plan.definition as Definition, coalesce(assignment.AssignmentCount, 0) as AssignmentCount,
                    coalesce(assignment.PriceCoversPeriod, false) as PriceCoversPeriod
-            from subscriptions sub
+            from monthly sub
             join services svc on svc.id = sub.service_id
-            left join lateral (
-                select pa.price_plan_version_id, count(*) over () as AssignmentCount,
-                       pa.starts_at <= greatest(sub.started_at, @From)
-                           and (pa.ends_at is null or pa.ends_at >= least(coalesce(sub.ends_at, @To), @To))
-                           as PriceCoversPeriod
-                from subscription_price_assignments pa
-                where pa.subscription_id = sub.id and pa.starts_at < least(coalesce(sub.ends_at, @To), @To)
-                  and (pa.ends_at is null or pa.ends_at > greatest(sub.started_at, @From))
-                order by pa.starts_at
-                limit 1
-            ) assignment on true
+            join usage on usage.id = sub.id
+            left join assignments assignment on assignment.id = sub.id and assignment.rank = 1
             left join price_plan_versions plan on plan.id = assignment.price_plan_version_id
                                              and plan.service_id = svc.id and plan.state = 'Published'
-            cross join lateral (
-                select count(*) as EventCount,
-                       case when svc.metric = 'active_user' then count(distinct e.user_id)
-                            else coalesce(sum(e.quantity), 0)::bigint end as Quantity
-                from usage_events e
-                where e.subscription_id = sub.id and e.metric = svc.metric
-                  and e.occurred_at >= greatest(sub.started_at, @From)
-                  and e.occurred_at < least(coalesce(sub.ends_at, @To), @To)
-            ) usage
-            where sub.tenant_id = @TenantId and sub.started_at < @To
-              and (sub.ends_at is null or sub.ends_at > @From)
             order by svc.code, sub.id
             """, new { TenantId = tenantId, From = from, To = to }, tx);
     }
@@ -277,7 +272,7 @@ public static partial class BillingEndpoints
         row.SubscriptionId, row.ServiceId, row.ServiceCode, row.ServiceName, row.Metric, row.EventCount, row.Quantity
     };
 
-    private static async Task<string> PeriodState(NpgsqlConnection db, NpgsqlTransaction tx, Guid tenantId, DateOnly period) =>
+    private static async Task<string> PeriodState(SqliteConnection db, SqliteTransaction tx, Guid tenantId, DateOnly period) =>
         await db.QuerySingleOrDefaultAsync<string>("""
             select state from billing_periods where tenant_id = @TenantId and month = @Period
             """, new { TenantId = tenantId, Period = period }, tx) ?? Open;
@@ -289,7 +284,8 @@ public static partial class BillingEndpoints
         {
             throw Rule.Conflict("billing_configuration", "請求月の契約に有効な料金プラン版が設定されていません。");
         }
-        catch (Exception ex) when (ex is OverflowException or PostgresException { SqlState: PostgresErrorCodes.NumericValueOutOfRange })
+        catch (Exception ex) when (ex is OverflowException ||
+            ex is SqliteException { SqliteErrorCode: 1 } sql && sql.Message.Contains("integer overflow", StringComparison.Ordinal))
         {
             throw Rule.Conflict("billing_overflow", "集計数量または請求金額が処理可能な範囲を超えています。");
         }
@@ -298,8 +294,8 @@ public static partial class BillingEndpoints
     private static string Money(decimal value) => value.ToString(CultureInfo.InvariantCulture);
 
     private const string InvoiceHeaderSql = """
-        select id, tenant_id as TenantId, to_char(month, 'YYYY-MM') as Month, subtotal, tax, total,
-               tax_rate::text as TaxRate, closed_at as ClosedAt
+        select id, tenant_id as TenantId, substr(month, 1, 7) as Month, subtotal, tax, total,
+               tax_rate as TaxRate, closed_at as ClosedAt
         from invoices
         """;
 

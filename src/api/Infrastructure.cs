@@ -5,7 +5,7 @@ using Dapper;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Caching.Memory;
-using Npgsql;
+using Microsoft.Data.Sqlite;
 
 namespace Saas.Api;
 
@@ -26,45 +26,58 @@ public sealed class Rule(int status, string code, string message) : Exception(me
 
 public sealed class Db(string? connectionString)
 {
-    private readonly NpgsqlDataSource? source = string.IsNullOrWhiteSpace(connectionString)
-        ? null : NpgsqlDataSource.Create(connectionString);
+    private readonly string? source = string.IsNullOrWhiteSpace(connectionString) ? null :
+        new SqliteConnectionStringBuilder(connectionString)
+        {
+            ForeignKeys = true, Pooling = false
+        }.ToString();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public async Task<NpgsqlConnection> Open(CancellationToken ct = default) =>
-        await (source ?? throw new InvalidOperationException("Configure ConnectionStrings__Saas.")).OpenConnectionAsync(ct);
-
-    public static async Task<IResult> Tx(NpgsqlConnection db, Func<NpgsqlTransaction, Task<IResult>> work)
+    public async Task<SqliteConnection> Open(CancellationToken ct = default)
     {
-        await using var tx = await db.BeginTransactionAsync();
+        var db = new SqliteConnection(source ?? throw new InvalidOperationException("Configure ConnectionStrings__Saas."));
+        try
+        {
+            await db.OpenAsync(ct);
+            return db;
+        }
+        catch
+        {
+            await db.DisposeAsync();
+            throw;
+        }
+    }
+
+    public static async Task<IResult> Tx(SqliteConnection db, Func<SqliteTransaction, Task<IResult>> work, bool readOnly = false)
+    {
+        // Acquire SQLite's write reservation before reading state that determines an update.
+        await using var tx = db.BeginTransaction(deferred: readOnly);
         var result = await work(tx);
         if (result is IStatusCodeHttpResult { StatusCode: >= 400 }) await tx.RollbackAsync();
         else await tx.CommitAsync();
         return result;
     }
 
-    public static async Task LockTenant(NpgsqlConnection db, NpgsqlTransaction tx, Guid tenantId)
+    public static async Task RequireTenant(SqliteConnection db, SqliteTransaction tx, Guid tenantId)
     {
-        if (await db.QuerySingleOrDefaultAsync<Guid?>("SELECT id FROM tenants WHERE id=@tenantId FOR UPDATE", new { tenantId }, tx) is null)
+        if (!await db.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM tenants WHERE id=@TenantId)", new { TenantId = tenantId }, tx))
             throw Rule.Missing("tenant_not_found", "テナントが見つかりません。");
     }
 
-    public static Task LockMonth(NpgsqlConnection db, NpgsqlTransaction tx, Guid tenantId, DateOnly month) =>
-        db.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))",
-            new { key = $"billing:{tenantId:D}:{month:yyyy-MM-dd}" }, tx);
-
-    public static Task Audit(NpgsqlConnection db, NpgsqlTransaction tx, HttpContext ctx,
+    public static Task Audit(SqliteConnection db, SqliteTransaction tx, HttpContext ctx,
         string operation, string entity, Guid entityId, object? before, object? after, DateTimeOffset now) =>
         Audit(db, tx, ctx.User.Identity?.Name ?? "demo", ctx.TraceIdentifier, operation, entity, entityId, before, after, now);
 
-    internal static Task Audit(NpgsqlConnection db, NpgsqlTransaction tx, string actor, string correlation,
+    internal static Task Audit(SqliteConnection db, SqliteTransaction tx, string actor, string correlation,
         string operation, string entity, Guid entityId, object? before, object? after, DateTimeOffset now) =>
         db.ExecuteAsync("""
             INSERT INTO audit_logs(id,actor,operation,entity,entity_id,occurred_at,before_data,after_data,correlation_id)
-            VALUES (@id,@actor,@operation,@entity,@entityId,@now,CAST(@previous AS jsonb),CAST(@next AS jsonb),@correlation)
+            VALUES (@Id,@Actor,@Operation,@Entity,@EntityId,@Now,@Previous,@Next,@Correlation)
             """, new
         {
-            id = Guid.NewGuid(), actor, operation, entity, entityId, now, correlation,
-            previous = before is null ? null : Json(before), next = after is null ? null : Json(after)
+            Id = Guid.NewGuid(), Actor = actor, Operation = operation, Entity = entity, EntityId = entityId,
+            Now = now, Correlation = correlation,
+            Previous = before is null ? null : Json(before), Next = after is null ? null : Json(after)
         }, tx);
 
     public static string Json<T>(T value) => JsonSerializer.Serialize(value, JsonOptions);
@@ -82,20 +95,19 @@ public sealed class Db(string? connectionString)
     public async Task Migrate()
     {
         await using var db = await Open();
-        await using var tx = await db.BeginTransactionAsync();
+        await using var tx = db.BeginTransaction(deferred: false);
         await db.ExecuteAsync("""
-            SELECT pg_advisory_xact_lock(8081202601);
-            CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+            CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
             """, transaction: tx);
         var assembly = typeof(Db).Assembly;
-        foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith("Saas.Api.Migrations.")).Order(StringComparer.Ordinal))
+        foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith("Saas.Api.Migrations.Sqlite.")).Order(StringComparer.Ordinal))
         {
-            if (await db.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name=@name)", new { name }, tx))
+            if (await db.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name=@Name)", new { Name = name }, tx))
                 continue;
             using var stream = assembly.GetManifestResourceStream(name)!;
             using var reader = new StreamReader(stream);
             await db.ExecuteAsync(await reader.ReadToEndAsync(), transaction: tx);
-            await db.ExecuteAsync("INSERT INTO schema_migrations(name) VALUES (@name)", new { name }, tx);
+            await db.ExecuteAsync("INSERT INTO schema_migrations(name) VALUES (@Name)", new { Name = name }, tx);
             Console.WriteLine($"Applied {name}");
         }
         await tx.CommitAsync();
@@ -138,21 +150,30 @@ internal sealed class DemoTickets(IMemoryCache cache) : ITicketStore
 
 internal sealed class DateOnlyHandler : SqlMapper.TypeHandler<DateOnly>
 {
-    public override DateOnly Parse(object value) => value is DateOnly date ? date : DateOnly.FromDateTime((DateTime)value);
+    public override DateOnly Parse(object value) => DateOnly.ParseExact((string)value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
     public override void SetValue(IDbDataParameter parameter, DateOnly value)
     {
-        parameter.DbType = DbType.Date;
-        parameter.Value = value;
+        parameter.DbType = DbType.String;
+        parameter.Value = value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 }
 
 internal sealed class UtcTimestampHandler : SqlMapper.TypeHandler<DateTimeOffset>
 {
-    public override DateTimeOffset Parse(object value) => value is DateTimeOffset timestamp
-        ? timestamp : new DateTimeOffset(DateTime.SpecifyKind((DateTime)value, DateTimeKind.Utc));
+    public override DateTimeOffset Parse(object value) => DateTimeOffset.ParseExact((string)value, "O", CultureInfo.InvariantCulture);
     public override void SetValue(IDbDataParameter parameter, DateTimeOffset value)
     {
-        parameter.DbType = DbType.DateTimeOffset;
-        parameter.Value = value.ToUniversalTime();
+        parameter.DbType = DbType.String;
+        parameter.Value = value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+    }
+}
+
+internal sealed class GuidHandler : SqlMapper.TypeHandler<Guid>
+{
+    public override Guid Parse(object value) => Guid.Parse((string)value);
+    public override void SetValue(IDbDataParameter parameter, Guid value)
+    {
+        parameter.DbType = DbType.String;
+        parameter.Value = value.ToString("D");
     }
 }

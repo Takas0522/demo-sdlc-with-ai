@@ -39,7 +39,7 @@ timeout-minutes: 10
 
 画面操作・表示に影響するIssueでは、検証案にCloudセッションのComputer Useによる動作確認と、可能なら架空データのスクリーンショットや動画を対象コミットとともにPR Artifactsで共有することを含める。具体的な操作やデモの条件はIssueで指定するものとし、独自に作らない。Computer UseはPlaywright E2Eの代替ではなく、利用できない場合は未実施として記録する。画面に関係しないIssueには提案しない。
 
-- Computer Useを提案する場合は、後続のCloud Agent向けの環境準備も含める。CloudでDockerが使えることを確認し、`tests/e2e/app.fixture.js` を参考に撮影専用の一時PostgreSQL 16コンテナを新規作成する。E2Eと同じ `migrate`・`seed` を適用し、そのDB専用のAPI・Webをループバックで起動して、準備完了後にブラウザーで操作する。
-- 実行中のE2Eや開発・共有環境のDBは流用しない。撮影後は起動したプロセスとコンテナを片付ける。Dockerが使えないなど、この手順で隔離環境を準備できない場合は代替のDBに接続せず、Computer Useを未実施として理由を記録する。
+- Computer Useを提案する場合は、後続のCloud Agent向けの環境準備も含める。`tests/e2e/app.fixture.js` を参考に、`ConnectionStrings__Saas` の `Data Source` に撮影専用の一時SQLiteファイルを指定する。E2Eと同じ `migrate`・`seed` を適用し、そのDB専用のAPI・Webをループバックで起動して、準備完了後にブラウザーで操作する。
+- 実行中のE2Eや開発・共有環境のDBは流用しない。撮影後は起動したプロセスと一時DBを片付ける。隔離環境を準備できない場合は代替のDBに接続せず、Computer Useを未実施として理由を記録する。
 
 実装やテスト実行はしない。Issue本文、ラベル、担当者、状態は変更せず、承認・実装委任も行わない。着手判断は人が行う。

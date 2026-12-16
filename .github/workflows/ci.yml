@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   smoke:
-    name: Playwright and Testcontainers smoke
+    name: Playwright and SQLite smoke
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -26,8 +26,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Check Docker daemon
-        run: docker info
       - name: Run environment smoke test
         id: smoke-test
         env:

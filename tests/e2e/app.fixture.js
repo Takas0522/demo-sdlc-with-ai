@@ -1,12 +1,12 @@
 // @ts-check
 const { spawn } = require("node:child_process");
-const { access } = require("node:fs/promises");
+const { access, mkdtemp, rm } = require("node:fs/promises");
 const { createServer } = require("node:net");
-const { resolve } = require("node:path");
+const { tmpdir } = require("node:os");
+const { join, resolve } = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { stripVTControlCharacters } = require("node:util");
 const { test: base, expect } = require("@playwright/test");
-const { PostgreSqlContainer } = require("@testcontainers/postgresql");
 
 const root = resolve(__dirname, "../..");
 const apiDll = resolve(root, "src/api/bin/Debug/net10.0/Saas.Api.dll");
@@ -107,7 +107,7 @@ async function readyStatus(url) {
 /** @param {string} value */
 const quote = (value) => `"${value.replaceAll('"', '""')}"`;
 
-/** @typedef {{apiUrl: string, webUrl: string, databaseUri: string, seed: () => Promise<void>}} App */
+/** @typedef {{apiUrl: string, webUrl: string, databasePath: string, seed: () => Promise<void>}} App */
 /** @type {import("@playwright/test").TestType<{app: App} & import("@playwright/test").PlaywrightTestArgs & import("@playwright/test").PlaywrightTestOptions, import("@playwright/test").PlaywrightWorkerArgs & import("@playwright/test").PlaywrightWorkerOptions>} */
 const test = base.extend({
   app: [async ({}, use) => {
@@ -121,8 +121,9 @@ const test = base.extend({
     /** @type {(() => Promise<unknown>)[]} */
     const cleanup = [];
     try {
-      const database = await new PostgreSqlContainer("postgres:16").withDatabase("saas_e2e").start();
-      cleanup.push(() => database.stop());
+      const directory = await mkdtemp(join(tmpdir(), "saas-e2e-"));
+      cleanup.push(() => rm(directory, { recursive: true, force: true }));
+      const databasePath = join(directory, "app.sqlite");
       const web = await reserveWebPort();
       cleanup.push(web.release);
       const webUrl = `http://${host}:${web.port}`;
@@ -131,13 +132,7 @@ const test = base.extend({
         ASPNETCORE_ENVIRONMENT: "Development",
         DOTNET_ENVIRONMENT: "Development",
         Demo__Origin: webUrl,
-        ConnectionStrings__Saas: [
-          `Host=${quote(database.getHost())}`,
-          `Port=${database.getPort()}`,
-          `Database=${quote(database.getDatabase())}`,
-          `Username=${quote(database.getUsername())}`,
-          `Password=${quote(database.getPassword())}`,
-        ].join(";"),
+        ConnectionStrings__Saas: `Data Source=${quote(databasePath)}`,
         "Logging__LogLevel__Microsoft.Hosting.Lifetime": "Information",
       };
       const apiOptions = { cwd: resolve(root, "src/api"), env };
@@ -169,7 +164,7 @@ const test = base.extend({
         return session?.role === null && session.csrfToken === null ? true : undefined;
       });
 
-      await use({ apiUrl, webUrl, databaseUri: database.getConnectionUri(), seed: () => databaseCommand("seed") });
+      await use({ apiUrl, webUrl, databasePath, seed: () => databaseCommand("seed") });
     } finally {
       const errors = [];
       for (const dispose of cleanup.reverse()) {

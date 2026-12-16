@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Dapper;
-using Npgsql;
+using Microsoft.Data.Sqlite;
 
 namespace Saas.Api;
 
@@ -40,11 +40,6 @@ public static partial class BillingEndpoints
                 select tenant_id from subscriptions where id = @SubscriptionId
                 """, new { SubscriptionId = subscriptionId }, tx)
                 ?? throw Rule.Missing("subscription_not_found", "契約が見つかりません。");
-            await Db.LockTenant(db, tx, tenantId);
-            await Db.LockMonth(db, tx, tenantId, month);
-
-            existing = await FindBatch(db, tx, key);
-            if (existing is not null) return ReplayBatch(existing, hash);
             if (await PeriodState(db, tx, tenantId, month) == Closed)
                 throw Rule.Conflict("billing_period_closed", "締め済み月には利用実績を登録できません。");
 
@@ -52,7 +47,6 @@ public static partial class BillingEndpoints
                 select sub.started_at as StartedAt, sub.ends_at as EndsAt, svc.metric
                 from subscriptions sub join services svc on svc.id = sub.service_id
                 where sub.id = @SubscriptionId and sub.tenant_id = @TenantId
-                for update of sub
                 """, new { SubscriptionId = subscriptionId, TenantId = tenantId }, tx)
                 ?? throw Rule.Missing("subscription_not_found", "契約が見つかりません。");
 
@@ -67,12 +61,25 @@ public static partial class BillingEndpoints
             if ((metric == ProcessedPage) != body.PageCount.HasValue)
                 throw Rule.Bad("invalid_page_count", "処理ページサービスの場合のみ、1イベント当たりのページ数を指定してください。");
 
-            var activeThroughout = await db.ExecuteScalarAsync<bool>("""
-                select coalesce(range_agg(tstzrange(started_at, ended_at, '[)')) @> tstzrange(@From, @To, '[]'), false)
+            var activeIntervals = await db.QueryAsync<ActiveInterval>("""
+                select started_at, ended_at
                 from tenant_state_history
                 where tenant_id = @TenantId and state = 'Active'
-                  and started_at <= @To and (ended_at is null or ended_at > @From)
+                  and started_at <= @To and (ended_at is null or (ended_at > @From and ended_at > started_at))
+                order by started_at
                 """, new { TenantId = tenantId, From = from, To = to }, tx);
+            var coveredUntil = from;
+            var activeThroughout = false;
+            foreach (var interval in activeIntervals)
+            {
+                if (interval.StartedAt > coveredUntil) break;
+                if (interval.EndedAt is null || interval.EndedAt > to)
+                {
+                    activeThroughout = true;
+                    break;
+                }
+                if (interval.EndedAt.Value > coveredUntil) coveredUntil = interval.EndedAt.Value;
+            }
             if (!activeThroughout)
                 throw Rule.Conflict("tenant_not_active_during_usage", "生成期間中、テナントが稼働していない時間があります。");
 
@@ -89,53 +96,28 @@ public static partial class BillingEndpoints
                 userCount = metric == ActiveUser ? users : 0
             };
             var result = Db.Json(response);
-            var inserted = await db.ExecuteAsync("""
+            await db.ExecuteAsync("""
                 insert into usage_generation_batches (id, subscription_id, idempotency_key, request_hash, conditions, result)
-                values (@Id, @SubscriptionId, @Key, @Hash, cast(@Conditions as jsonb), cast(@Result as jsonb))
-                on conflict (idempotency_key) do nothing
+                values (@Id, @SubscriptionId, @Key, @Hash, @Conditions, @Result)
                 """, new { Id = batchId, SubscriptionId = subscriptionId, Key = key, Hash = hash, Conditions = json, Result = result }, tx);
-            if (inserted == 0)
-            {
-                existing = await FindBatch(db, tx, key)
-                    ?? throw new InvalidOperationException("The conflicting usage batch could not be read.");
-                return ReplayBatch(existing, hash);
-            }
-
             var random = new Random(seed);
-            var ids = new Guid[count];
-            var externalIds = new string[count];
-            var timestamps = new DateTime[count];
-            var userIds = new string?[count];
             var fromTicks = from.UtcTicks;
             var durationTicks = to.UtcTicks - fromTicks;
-            for (var i = 0; i < count; i++)
-            {
-                ids[i] = Guid.NewGuid();
-                externalIds[i] = $"{batchId:D}:{(i + 1).ToString(CultureInfo.InvariantCulture)}";
-                timestamps[i] = new DateTime(fromTicks + random.NextInt64(durationTicks + 1), DateTimeKind.Utc);
-                if (metric == ActiveUser)
-                {
-                    // Visit every requested stable user before drawing repeat visits.
-                    var user = i < users ? i : random.Next(users);
-                    userIds[i] = $"demo-user-{user.ToString(CultureInfo.InvariantCulture)}";
-                }
-            }
-
             await db.ExecuteAsync("""
                 insert into usage_events (id, batch_id, subscription_id, external_id, occurred_at, metric, quantity, user_id)
-                select id, @BatchId, @SubscriptionId, external_id, occurred_at, @Metric, @Quantity, user_id
-                from unnest(@Ids, @ExternalIds, @Timestamps, @UserIds) as events(id, external_id, occurred_at, user_id)
-                """, new
+                values (@Id, @BatchId, @SubscriptionId, @ExternalId, @OccurredAt, @Metric, @Quantity, @UserId)
+                """, Enumerable.Range(0, count).Select(i => new
             {
+                Id = Guid.NewGuid(),
                 BatchId = batchId,
                 SubscriptionId = subscriptionId,
+                ExternalId = $"{batchId:D}:{(i + 1).ToString(CultureInfo.InvariantCulture)}",
+                OccurredAt = new DateTimeOffset(fromTicks + random.NextInt64(durationTicks + 1), TimeSpan.Zero),
                 Metric = metric,
                 Quantity = pages,
-                Ids = ids,
-                ExternalIds = externalIds,
-                Timestamps = timestamps,
-                UserIds = userIds
-            }, tx);
+                UserId = metric == ActiveUser
+                    ? $"demo-user-{(i < users ? i : random.Next(users)).ToString(CultureInfo.InvariantCulture)}" : null
+            }), tx);
 
             await Db.Audit(db, tx, ctx, "GenerateUsage", "UsageGenerationBatch", batchId, null,
                 new { conditions, result = response }, now);
@@ -143,9 +125,9 @@ public static partial class BillingEndpoints
         });
     }
 
-    private static Task<SavedBatch?> FindBatch(NpgsqlConnection db, NpgsqlTransaction tx, Guid key) =>
+    private static Task<SavedBatch?> FindBatch(SqliteConnection db, SqliteTransaction tx, Guid key) =>
         db.QuerySingleOrDefaultAsync<SavedBatch>("""
-            select request_hash as RequestHash, result::text as Result
+            select request_hash as RequestHash, result as Result
             from usage_generation_batches where idempotency_key = @Key
             """, new { Key = key }, tx);
 
@@ -176,6 +158,12 @@ public static partial class BillingEndpoints
         public DateTimeOffset StartedAt { get; init; }
         public DateTimeOffset? EndsAt { get; init; }
         public string? Metric { get; init; }
+    }
+
+    private sealed class ActiveInterval
+    {
+        public DateTimeOffset StartedAt { get; set; }
+        public DateTimeOffset? EndedAt { get; set; }
     }
 
     private sealed record SavedBatch

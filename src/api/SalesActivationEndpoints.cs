@@ -1,5 +1,5 @@
 using Dapper;
-using Npgsql;
+using Microsoft.Data.Sqlite;
 
 namespace Saas.Api;
 
@@ -14,24 +14,23 @@ public static partial class SalesEndpoints
                 """
                 select o.id as order_id, o.tenant_id, o.state as order_state
                 from sales_order_lines l join sales_orders o on o.id = l.order_id where l.id = @Id
-                """, new { id }, tx) ?? throw Rule.Missing("order_line_not_found", "受注明細が見つかりません。");
+                """, new { Id = id }, tx) ?? throw Rule.Missing("order_line_not_found", "受注明細が見つかりません。");
             if (target.TenantId is not { } tenantId)
                 throw target.OrderState == "Confirmed"
                     ? Rule.Conflict("tenant_required", "受注にテナントを紐付けてください。")
                     : Rule.Conflict("order_not_confirmed", "確定済みの受注明細のみ有効化できます。");
 
-            await Db.LockTenant(db, tx, tenantId);
+            await Db.RequireTenant(db, tx, tenantId);
             var now = clock.GetUtcNow();
             var existing = await db.QuerySingleOrDefaultAsync<Subscription>(
                 SubscriptionSql + "where s.order_line_id = @Id and s.tenant_id = @TenantId",
-                new { id, tenantId, now }, tx);
+                new { Id = id, TenantId = tenantId, Now = now }, tx);
             if (existing is not null)
                 return Results.Ok(existing);
 
-            await Db.LockMonth(db, tx, tenantId, Clock.Month(now));
             var order = await LockOrder(db, tx, target.OrderId);
             var line = await db.QuerySingleAsync<ActivationLine>(ActivationLineSql + "where l.id = @Id",
-                new { id, now, month = Clock.Month(now) }, tx);
+                new { Id = id, Now = now, Month = Clock.Month(now) }, tx);
             var reasons = BlockingReasons(order, line, now);
             if (reasons.Length > 0)
                 throw Rule.Conflict(reasons[0].Code, reasons[0].Message);
@@ -43,9 +42,10 @@ public static partial class SalesEndpoints
                     """
                     insert into subscriptions (id, tenant_id, order_line_id, service_id, started_at)
                     values (@SubscriptionId, @TenantId, @Id, @ServiceId, @Now)
-                    """, new { subscriptionId, tenantId, id, line.ServiceId, now }, tx);
+                    """, new { SubscriptionId = subscriptionId, TenantId = tenantId, Id = id, line.ServiceId, Now = now }, tx);
             }
-            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ExclusionViolation)
+            catch (SqliteException ex) when (ex.SqliteExtendedErrorCode == 1811 &&
+                                             ex.Message.Contains("subscription_overlap", StringComparison.Ordinal))
             {
                 throw Rule.Conflict("subscription_overlap", "同じサービスの有効期間と重複する契約があります。");
             }
@@ -53,7 +53,7 @@ public static partial class SalesEndpoints
                 """
                 insert into subscription_price_assignments (subscription_id, price_plan_version_id, starts_at)
                 values (@SubscriptionId, @PricePlanVersionId, @Now)
-                """, new { subscriptionId, line.PricePlanVersionId, now }, tx);
+                """, new { SubscriptionId = subscriptionId, line.PricePlanVersionId, Now = now }, tx);
 
             var complete = await db.ExecuteScalarAsync<bool>(
                 """
@@ -62,7 +62,7 @@ public static partial class SalesEndpoints
                 """, new { target.OrderId }, tx);
             var updated = await SetOrderState(db, tx, order.Id, complete ? "Fulfilled" : "Confirmed");
             var subscription = await db.QuerySingleAsync<Subscription>(
-                SubscriptionSql + "where s.id = @SubscriptionId", new { subscriptionId, now }, tx);
+                SubscriptionSql + "where s.id = @SubscriptionId", new { SubscriptionId = subscriptionId, Now = now }, tx);
             await Db.Audit(db, tx, ctx, "order_line.activate", "Subscription", subscriptionId, null,
                 new { subscription, line.PricePlanVersionId }, now);
             if (complete)
@@ -71,13 +71,13 @@ public static partial class SalesEndpoints
         });
     }
 
-    private static async Task<object> OrderDetail(NpgsqlConnection db, Order order, DateTimeOffset now, NpgsqlTransaction tx)
+    private static async Task<object> OrderDetail(SqliteConnection db, Order order, DateTimeOffset now, SqliteTransaction tx)
     {
         var summary = order as OrderSummary ?? await db.QuerySingleAsync<OrderSummary>(
             OrderSummarySql + "where o.id = @Id", new { order.Id }, tx);
         var lines = await db.QueryAsync<ActivationLine>(
             ActivationLineSql + "where l.order_id = @Id order by svc.code, l.id",
-            new { order.Id, now, month = Clock.Month(now) }, tx);
+            new { order.Id, Now = now, Month = Clock.Month(now) }, tx);
         return new
         {
             order.Id, order.CustomerId, summary.CustomerName,

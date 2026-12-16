@@ -1,48 +1,61 @@
 // @ts-check
 const os = require("node:os");
-const { Client } = require("pg");
+const { createHash } = require("node:crypto");
+const { DatabaseSync } = require("node:sqlite");
 const { test, expect } = require("./app.fixture");
 
 test.skip(() => process.env.SAAS_PERFORMANCE !== "1", "Run explicitly on the documented measurement environment");
 
 test("development performance targets with 100,000 monthly events", async ({ app, request }) => {
-  const db = new Client({ connectionString: app.databaseUri });
-  await db.connect();
+  const db = new DatabaseSync(app.databasePath);
   let addedEvents;
   try {
-    await db.query(`
+    const flow = createHash("md5").update("demo-contract-FLOW").digest("hex")
+      .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+    db.exec("BEGIN IMMEDIATE");
+    db.exec(`
+      WITH RECURSIVE seq(n) AS (
+        VALUES (1) UNION ALL SELECT n + 1 FROM seq WHERE n < 100 - (SELECT count(*) FROM customers)
+      )
       INSERT INTO customers(id,code,name)
-        SELECT md5('perf-customer-' || n)::uuid, 'PERF-C-' || n, '検証用顧客 ' || n
-        FROM generate_series(1,100 - (SELECT count(*)::int FROM customers)) n;
+        SELECT printf('00000000-0000-4000-8000-%012x', n), 'PERF-C-' || n, '検証用顧客 ' || n FROM seq;
+      WITH RECURSIVE seq(n) AS (
+        VALUES (1) UNION ALL SELECT n + 1 FROM seq WHERE n < 200 - (SELECT count(*) FROM tenants)
+      )
       INSERT INTO tenants(id,customer_id,code,name,state)
-        SELECT md5('perf-tenant-' || n)::uuid, md5('perf-customer-1')::uuid,
-               'PERF-T-' || n, '検証用テナント ' || n, 'Provisioned'
-        FROM generate_series(1,200 - (SELECT count(*)::int FROM tenants)) n;
+        SELECT printf('00000000-0000-4001-8000-%012x', n), '00000000-0000-4000-8000-000000000001',
+               'PERF-T-' || n, '検証用テナント ' || n, 'Provisioned' FROM seq;
       INSERT INTO tenant_state_history(tenant_id,state,started_at)
-        SELECT id,state,now() FROM tenants WHERE code LIKE 'PERF-T-%';
+        SELECT id, state, strftime('%Y-%m-%dT%H:%M:%f0000+00:00', 'now') FROM tenants WHERE code LIKE 'PERF-T-%';
+    `);
+    db.prepare(`
+      WITH RECURSIVE batches(n) AS (VALUES (0) UNION ALL SELECT n + 1 FROM batches WHERE n < 8)
       INSERT INTO usage_generation_batches(id,subscription_id,idempotency_key,request_hash,conditions,result)
-        SELECT id,md5('demo-contract-FLOW')::uuid,id,'benchmark','{}','{}'
-        FROM (SELECT md5('perf-batch-' || n)::uuid AS id FROM generate_series(0,8) n) batches;
+        SELECT printf('00000000-0000-4002-8000-%012x', n), ?, printf('00000000-0000-4002-8000-%012x', n),
+               'benchmark', '{}', '{}' FROM batches
+    `).run(flow);
+    const from = "2026-10-31T15:00:00.0000000+00:00";
+    const to = "2026-11-30T15:00:00.0000000+00:00";
+    db.prepare(`
+      WITH RECURSIVE seq(n) AS (
+        VALUES (1) UNION ALL SELECT n + 1 FROM seq WHERE n < 100000 - (
+          SELECT count(*) FROM usage_events WHERE occurred_at >= ? AND occurred_at < ?
+        )
+      )
       INSERT INTO usage_events(id,batch_id,subscription_id,external_id,occurred_at,metric,quantity)
-        SELECT md5('perf-event-' || n)::uuid,md5('perf-batch-' || ((n-1)/10000))::uuid,
-               md5('demo-contract-FLOW')::uuid,'perf-' || n,'2026-11-16T00:00:00Z'::timestamptz,
-               'workflow_execution',1 FROM generate_series(1,100000 - (
-                 SELECT count(*)::int FROM usage_events
-                 WHERE occurred_at >= '2026-11-01T00:00:00+09' AND occurred_at < '2026-12-01T00:00:00+09'
-               )) n;
-      ANALYZE;
-    `);
-    const { rows: [counts] } = await db.query(`
-      SELECT (SELECT count(*)::int FROM customers) AS customers,
-             (SELECT count(*)::int FROM tenants) AS tenants,
-             count(*)::int AS events,
-             count(*) FILTER (WHERE external_id LIKE 'perf-%')::int AS added
-      FROM usage_events WHERE occurred_at >= '2026-11-01T00:00:00+09' AND occurred_at < '2026-12-01T00:00:00+09'
-    `);
+        SELECT printf('00000000-0000-4003-8000-%012x', n), printf('00000000-0000-4002-8000-%012x', (n-1)/10000),
+               ?, 'perf-' || n, '2026-11-16T00:00:00.0000000+00:00', 'workflow_execution', 1 FROM seq
+    `).run(from, to, flow);
+    db.exec("ANALYZE; COMMIT;");
+    const counts = db.prepare(`
+      SELECT (SELECT count(*) FROM customers) AS customers, (SELECT count(*) FROM tenants) AS tenants,
+             count(*) AS events, count(*) FILTER (WHERE external_id LIKE 'perf-%') AS added
+      FROM usage_events WHERE occurred_at >= ? AND occurred_at < ?
+    `).get(from, to);
     expect(counts).toMatchObject({ customers: 100, tenants: 200, events: 100000 });
-    addedEvents = counts.added;
+    addedEvents = Number(counts?.added);
   } finally {
-    await db.end();
+    db.close();
   }
 
   const origin = { Origin: app.webUrl };

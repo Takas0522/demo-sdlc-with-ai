@@ -2,27 +2,24 @@
 
 ## 前提と起動
 
-- Docker EngineまたはDocker Desktop、Docker Compose、VS CodeとDev Containers拡張機能。
-- 標準の`/var/run/docker.sock`を利用できるDocker環境。Docker daemonへのアクセス権が必要。
+- Node.js 24、.NET SDK 10。ブラウザー検証にはPlaywright ChromiumとOS依存パッケージ。
+- Dev Containerを使う場合のみ、Docker、Docker Compose、VS CodeとDev Containers拡張機能。
 - GitHub Copilot CLIの利用には認証と、利用するアカウント・組織の条件を満たす必要がある。
 - インターネット接続（イメージ・Dev Container Features・npmパッケージ・ブラウザーの取得）。
 
-VS Codeでリポジトリを開き、コマンドパレットから **Dev Containers: Reopen in Container** を選択する。初回ビルドはChromiumとOS依存パッケージをダウンロードするため時間がかかる。PostgreSQLがhealthyになってから開発コンテナが起動し、作成時に`npm ci`を実行する。依存関係を変更した場合はコンテナ内で`npm ci`を再実行する。
+Dev Containerを使う場合は、VS Codeの **Dev Containers: Reopen in Container** で開く。初回ビルドでChromiumとOS依存パッケージを導入し、作成時に`npm ci`を実行する。ホストやCloud環境でもDBサーバーやDockerは不要。
 
 | 構成 | 内容 |
 | --- | --- |
-| 開発コンテナ | Debian、Node.js 24、.NET SDK 10、Git、GitHub CLI、GitHub Copilot CLI、Docker CLI / Compose、Playwright Chromium |
-| 開発DB | PostgreSQL 16、Composeサービス名`db`、データは名前付きボリュームで保持 |
-| テストDB | Testcontainersがテスト時に別のPostgreSQL 16を作成し、終了時に削除 |
+| 開発コンテナ | Debian、Node.js 24、.NET SDK 10、Git、GitHub CLI、GitHub Copilot CLI、Playwright Chromium |
+| 開発DB | APIの作業ディレクトリの `saas-demo.sqlite`（Developmentの既定値） |
+| テストDB | テストごとに一時ディレクトリへ作る独立したSQLiteファイル |
 
-ビルド後にターミナルで確認する。
+ホストでブラウザー検証する場合は、リポジトリルートで次を実行する。
 
 ```bash
-node --version
-dotnet --version
-gh --version
-copilot --version
-docker version
+npm ci
+npx playwright install --with-deps chromium
 npm run test:e2e:smoke
 ```
 
@@ -32,14 +29,14 @@ React用の5173、API用の5000はVS Codeのポート転送対象。この設定
 
 ## アプリの起動
 
-Dev Container内で、APIの接続先を設定する。次の値はコンテナ内の架空データ用開発DB専用。
+リポジトリルートから、架空データ用のSQLiteファイルを初期化してAPIを起動する。複数の作業環境を使う場合も、同じセッション内の3コマンドには同じ絶対パスを渡す。
 
 ```bash
-export ConnectionStrings__Saas='Host=db;Port=5432;Database=saas_development;Username=saas_dev;Password=local_dev_only'
+export ConnectionStrings__Saas="Data Source=$PWD/saas-demo.sqlite"
 export ASPNETCORE_ENVIRONMENT=Development
 dotnet run --project src/api -- migrate
 dotnet run --project src/api -- seed
-ASPNETCORE_URLS=http://0.0.0.0:5000 dotnet run --project src/api --no-launch-profile
+ASPNETCORE_URLS=http://127.0.0.1:5000 dotnet run --project src/api --no-launch-profile
 ```
 
 別のターミナルでWebを起動する。
@@ -49,13 +46,13 @@ npm ci --prefix src/web
 npm run dev --prefix src/web
 ```
 
-WebとAPIはコンテナ内の全インターフェースで待ち受ける。VS Codeの**ポート**タブで転送先を確認し、ホストのブラウザーで `http://localhost:5173` を開く。APIのOpenAPI文書は転送された `http://localhost:5000/openapi/v1.json`。ホスト側のポートが競合する場合は、ポートタブに表示された転送先を使用する。Webは同一オリジンの `/api` をコンテナ内のAPIへ転送する。別のWeb URLを使う場合はAPIの `Demo__Origin` を実際のオリジンに合わせる。`0.0.0.0`自体はブラウザーで開くアドレスではない。模擬ログイン・疑似実績はDevelopment限定であり、信頼できる開発環境でのみ利用し、外部公開しない。
+ブラウザーで `http://localhost:5173` を開く。Dev ContainerではVS Codeの**ポート**タブで転送先を確認する。APIのOpenAPI文書は `http://localhost:5000/openapi/v1.json`。Webは同一オリジンの `/api` をAPIへ転送する。別のWeb URLを使う場合はAPIの `Demo__Origin` を実際のオリジンに合わせる。模擬ログイン・疑似実績はDevelopment限定であり、外部公開しない。
 
-マイグレーションとseedは別コマンド。seedは開発環境でのみ実行でき、架空データを追加する。旧seedの未変更のコード・名称は新しい表記へ更新するが、手入力で変更済みの値や確定請求は上書きしない。起動済みの開発環境にも `seed` だけを再実行できる。
+マイグレーションとseedは別コマンド。seedは開発環境でのみ実行でき、架空データを追加する。起動済みの開発環境でも再実行でき、手入力で変更済みの値や確定請求は上書きしない。
 
 - 空のDBでは顧客13社・テナント21件・受注35件・確定請求9件を用意する。ダッシュボードでは開設待ち、管理者設定待ち、一部有効化などを確認できる。
 - `kohaku-hq`（琥珀デザイン工房 本社）では、初回投入時点の直近の利用実績と過去月の確定請求を見られる。当月・過去月は日本時間で判断する。
-- `hokusei-hq` は従来どおり2026年11月の計算例。税抜36,750円・消費税3,675円・税込40,425円をプレビューし、月が終了していれば手動で締められる。デモを一からやり直す場合は別の空DBを使い、開発DBのボリュームは削除しない。
+- `hokusei-hq` は従来どおり2026年11月の計算例。税抜36,750円・消費税3,675円・税込40,425円をプレビューし、月が終了していれば手動で締められる。デモを最初からやり直す場合は `Data Source` に別のファイルパスを指定する。
 
 ### 検証コマンド
 
@@ -68,7 +65,7 @@ dotnet build src/api
 npm run test:e2e:app
 ```
 
-実アプリのE2Eは起動済みの開発API・DBを必要としない。一時DBと専用プロセスを起動するため、DockerとChromiumの前提は環境スモークテストと同じ。
+実アプリのE2Eは起動済みの開発API・DBやDockerを必要としない。一時DBと専用プロセスを使う。
 
 アプリのE2Eはユーザー操作を通すシナリオと、API・DBの境界条件を検証するテストを含む。ブラウザーの業務シナリオでは、営業が顧客・受注を登録し、運用がテナントのアクティベーション・管理者設定という有効化条件を満たしてサービスを有効化する。また、運用が利用実績を生成・再送し、請求プレビューを確認して締め、確定請求を再表示する流れを検証する。再送時に実績が二重計上されないこと、必要条件を満たす前は有効化できないことも画面上で確認する。
 
@@ -86,49 +83,25 @@ HTMLはActions実行の `ci-test-dashboard-<実行試行番号>` に保存され
 
 ## 開発DB
 
-コンテナ内から接続する開発専用の接続情報:
-
-```text
-Host=db;Port=5432;Database=saas_development;Username=saas_dev;Password=local_dev_only
-```
-
-パスワードは架空データだけを扱うローカル開発用の固定値で、本番や共有環境には使用しない。DBのポートをホストには公開しない。コンテナの停止や再作成後もボリュームのデータは残る。ボリュームの削除は開発DBを消すため、自動では行わない。
+SQLiteファイルはGitの対象外。ワークスペース内のファイルはDev Containerを再作成しても残る。旧PostgreSQLのデータはSQLiteへ自動変換せず、既存のDB・ボリュームや適用済みの旧SQLはそのまま残す。
 
 ## E2EとテストDBの分離
 
-`npm run test:e2e:smoke`はChromiumを起動し、Testcontainersで作成した一時PostgreSQLに接続する**環境確認**であり、未実装のアプリのE2Eテストではない。PostgreSQLはランダムなホストポートを使用し、開発DBの`db`や永続ボリュームには接続しない。テスト成功・失敗時に`finally`でコンテナを停止する。異常終了時はTestcontainersのリソースリーパーが後片付けする。GitHub Actionsでも同じ環境確認を実行する設定を用意するが、GitHub上の実行結果は別途確認する。
+`npm run test:e2e:smoke`はChromiumの起動と、一時SQLiteファイルへの読み書きを確認する**環境確認**。実アプリのE2Eの代替ではない。GitHub Actionsでも同じコマンドを実行する。
 
 ActionsベースのCopilotエージェント用に`.github/workflows/copilot-setup-steps.yml`を用意する。この設定はデフォルトブランチへの反映後に対象セッションで利用され、cloud sandboxやローカルのFleetには適用されない。セットアップが失敗すると残りの準備がスキップされ、不完全な環境でエージェントが作業を開始し得るため、セッションログと検証結果を確認する。GitHub上の手動実行や実セッションでの確認は、権限・利用条件の確認後に行う。
 
 アプリのE2E fixtureは、次の分離を前提とする。
 
-1. テストごと、または相互干渉しないように独立性を保証したworkerごとに、新しいPostgreSQLコンテナを作る。テスト実行間・並列実行間でDBを共有しない。
-2. 発行されたホスト・ポート・認証情報から接続文字列を組み立て、マイグレーションとテスト専用の決定的なseedを適用する。
+1. テストごとに新しい一時ディレクトリを作る。テスト実行間・並列実行間でDBを共有しない。
+2. `Data Source` にそのディレクトリ内のSQLiteファイルを指定し、実アプリのマイグレーションと架空seedを適用する。
 3. APIを**専用プロセス**として起動し、その接続文字列を渡す。既存の開発APIや開発DBへのフォールバックは許可しない。APIとWebのポートも並列実行時に競合しないよう割り当てる。
 4. APIの準備完了を待ってからPlaywrightを実行する。起動失敗を明示し、テスト結果を成功扱いにしない。
-5. `finally`やfixtureのteardownでAPI・ブラウザー・DBを停止する。異常終了時のリソースリーパーも有効のままにする。
-
-テストデータの変更がテスト間に漏れないこと、開発DBのデータがテスト前後で変わらないことも実アプリのE2E導入時に検証する。Dockerデーモンのポート公開はホストのネットワーク設定に依存するため、信頼できるローカル環境でのみ実行する。
+5. 成否にかかわらず専用プロセスを停止し、テスト用ディレクトリを削除する。
 
 Playwrightのnpm依存とDockerfile内の`PLAYWRIGHT_VERSION`は同じ版に保つ。更新時は両方を更新し、lockfileを再生成してDev Containerをリビルドする。
 
-## Dockerとセキュリティ
-
-Docker outside of Dockerを使うため、コンテナ内のDocker CLI・Testcontainersは**ホストのDocker daemon**を操作する。Dockerソケットへのアクセスはホスト上の強い権限に相当する。信頼できないリポジトリやコードをこの環境で実行しない。Testcontainersのコンテナもホスト側で動くため、コンテナ内のパスをホストからのbind mountにそのまま指定しない。
-
-`host.docker.internal`をLinuxでもhost-gatewayとして解決し、Testcontainersがホスト上の動的ポートへ接続する。非標準のDockerソケット・rootless Docker・リモートDockerでは追加設定が必要な場合がある。Docker Desktopのホスト名解決やファイアウォールで接続できない場合も含め、環境に合わせて`TESTCONTAINERS_HOST_OVERRIDE`とソケットのマウントを調整する。Docker socketの権限は緩めない。
-
-開発コンテナとDBは、VS Codeでリモート接続を閉じると停止する。ホストから停止する場合は、`docker compose ls`で対象プロジェクト名を確認し、次の`PROJECT_NAME`を置き換えて実行する。
-
-```bash
-docker compose -p PROJECT_NAME -f .devcontainer/docker-compose.yml stop
-```
-
-`down -v`は開発DBボリュームを削除するので、データ消去を明示的に意図した場合以外は使用しない。
-
 ## 参考
 
-- [Dev Containers: Docker outside of Docker](https://github.com/devcontainers/features/tree/main/src/docker-outside-of-docker)
-- [Testcontainers for Node.js: PostgreSQL](https://node.testcontainers.org/modules/postgresql/)
 - [Playwright: Browsers](https://playwright.dev/docs/browsers)
 - [GitHub Copilot CLI installation](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)

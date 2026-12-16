@@ -1,6 +1,6 @@
 # リポジトリ指示
 
-このリポジトリは、受注からテナント開設、サービス有効化、月次請求までを扱う社内向けSaaSデモ。React / TypeScript / Vite、ASP.NET Core Minimal API / .NET 10、PostgreSQLを使う。既存の構成を維持し、本番認証・配備、決済、会計連携を独自に追加しない。
+このリポジトリは、受注からテナント開設、サービス有効化、月次請求までを扱う社内向けSaaSデモ。React / TypeScript / Vite、ASP.NET Core Minimal API / .NET 10、SQLiteを使う。既存の構成を維持し、本番認証・配備、決済、会計連携を独自に追加しない。
 
 ## 仕様の確認
 

@@ -6,26 +6,3 @@ services:
     volumes:
       - ..:/workspaces/demo-sdlc-with-ai:cached
     command: sleep infinity
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      db:
-        condition: service_healthy
-
-  db:
-    image: postgres:16
-    environment:
-      POSTGRES_DB: saas_development
-      POSTGRES_USER: saas_dev
-      POSTGRES_PASSWORD: local_dev_only
-      TZ: Asia/Tokyo
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U saas_dev -d saas_development"]
-      interval: 3s
-      timeout: 5s
-      retries: 20
-
-volumes:
-  postgres-data:

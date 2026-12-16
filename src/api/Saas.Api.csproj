@@ -8,10 +8,8 @@
     <PackageReference Include="Dapper" Version="2.1.66" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.9" />
     <PackageReference Include="Microsoft.OpenApi" Version="2.7.5" />
-    <PackageReference Include="Npgsql" Version="10.0.3" />
-    <EmbeddedResource Include="Migrations/*.sql" />
-    <EmbeddedResource Include="DemoSeed.sql" />
-    <EmbeddedResource Include="DemoPortfolio.sql" />
-    <EmbeddedResource Include="DemoNames.sql" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.9" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <EmbeddedResource Include="Migrations/Sqlite/*.sql" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,5 @@
 using Dapper;
-using Npgsql;
+using Microsoft.Data.Sqlite;
 
 namespace Saas.Api;
 
@@ -37,18 +37,18 @@ public static partial class SalesEndpoints
         var (offset, limit) = Db.Paging(page, pageSize);
         await using var db = await database.Open(ct);
         return Results.Ok(await db.QueryAsync<Customer>(
-            "select * from customers order by code, id limit @Limit offset @Offset", new { limit, offset }));
+            "select * from customers order by code, id limit @Limit offset @Offset", new { Limit = limit, Offset = offset }));
     }
 
     private static async Task<IResult> GetCustomer(Db database, Guid id, CancellationToken ct)
     {
         await using var db = await database.Open(ct);
-        await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var tx = db.BeginTransaction(deferred: true);
         var customer = await FindCustomer(db, id, tx);
         var tenants = await db.QueryAsync<Tenant>(
-            "select * from tenants where customer_id = @Id order by code, id", new { id }, tx);
+            "select * from tenants where customer_id = @Id order by code, id", new { Id = id }, tx);
         var orders = await db.QueryAsync<Order>(
-            "select * from sales_orders where customer_id = @Id order by number, id", new { id }, tx);
+            "select * from sales_orders where customer_id = @Id order by number, id", new { Id = id }, tx);
         await tx.CommitAsync(ct);
         return Results.Ok(new { customer.Id, customer.Code, customer.Name, customer.Version, tenants, orders });
     }
@@ -65,7 +65,7 @@ public static partial class SalesEndpoints
                 """
                 insert into customers (id, code, name) values (@Id, @Code, @Name)
                 on conflict (code) do nothing returning *
-                """, new { id, code, name }, tx)
+                """, new { Id = id, Code = code, Name = name }, tx)
                 ?? throw Rule.Conflict("customer_code_exists", "この顧客コードは使用済みです。");
             await Db.Audit(db, tx, ctx, "customer.create", "Customer", id, null, customer, clock.GetUtcNow());
             return Results.Created($"/api/customers/{id}", customer);
@@ -83,19 +83,19 @@ public static partial class SalesEndpoints
         {
             return await Db.Tx(db, async tx =>
             {
-                var before = await FindCustomer(db, id, tx, forUpdate: true);
+                var before = await FindCustomer(db, id, tx);
                 CheckVersion(body.Version, before.Version);
                 var after = await db.QuerySingleAsync<Customer>(
                     """
                     update customers set code = coalesce(@Code, code), name = coalesce(@Name, name), version = version + 1
                     where id = @Id returning *
-                    """, new { id, code, name }, tx);
+                    """, new { Id = id, Code = code, Name = name }, tx);
                 await Db.Audit(db, tx, ctx, "customer.update", "Customer", id, before, after, clock.GetUtcNow());
                 return Results.Ok(after);
             });
         }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation &&
-                                           ex.ConstraintName == "customers_code_key")
+        catch (SqliteException ex) when (ex.SqliteExtendedErrorCode == 2067 &&
+                                         ex.Message.Contains("customers.code", StringComparison.Ordinal))
         {
             throw Rule.Conflict("customer_code_exists", "この顧客コードは使用済みです。");
         }
@@ -112,14 +112,14 @@ public static partial class SalesEndpoints
                 where (@CustomerId is null or o.customer_id = @CustomerId)
                   and (@State is null or o.state = @State)
                 order by o.number, o.id limit @Limit offset @Offset
-                """, new { customerId, state, limit, offset }));
+                """, new { CustomerId = customerId, State = state, Limit = limit, Offset = offset }));
     }
 
     private static async Task<IResult> GetOrder(Db database, Guid id, TimeProvider clock, CancellationToken ct)
     {
         await using var db = await database.Open(ct);
-        await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        var order = await db.QuerySingleOrDefaultAsync<OrderSummary>(OrderSummarySql + "where o.id = @Id", new { id }, tx)
+        await using var tx = db.BeginTransaction(deferred: true);
+        var order = await db.QuerySingleOrDefaultAsync<OrderSummary>(OrderSummarySql + "where o.id = @Id", new { Id = id }, tx)
             ?? throw Rule.Missing("order_not_found", "受注が見つかりません。");
         var detail = await OrderDetail(db, order, clock.GetUtcNow(), tx);
         await tx.CommitAsync(ct);
@@ -161,7 +161,7 @@ public static partial class SalesEndpoints
                 insert into sales_orders (id, customer_id, tenant_id, number, state)
                 values (@Id, @CustomerId, @TenantId, @Number, 'Draft')
                 on conflict (number) do nothing returning *
-                """, new { id, customerId, tenantId, number }, tx)
+                """, new { Id = id, CustomerId = customerId, TenantId = tenantId, Number = number }, tx)
                 ?? throw Rule.Conflict("order_number_exists", "この受注番号は使用済みです。");
 
             foreach (var line in lines)
@@ -171,7 +171,7 @@ public static partial class SalesEndpoints
                     """
                     insert into sales_order_lines (id, order_id, service_id, price_plan_version_id, desired_start)
                     values (@Id, @OrderId, @ServiceId, @PricePlanVersionId, @DesiredStart)
-                    """, new { line.id, orderId = id, line.serviceId, line.pricePlanVersionId, line.desiredStart }, tx);
+                    """, new { Id = line.id, OrderId = id, ServiceId = line.serviceId, PricePlanVersionId = line.pricePlanVersionId, DesiredStart = line.desiredStart }, tx);
             }
             var now = clock.GetUtcNow();
             await Db.Audit(db, tx, ctx, "order.create", "SalesOrder", id, null, new { order, lines }, now);
@@ -192,7 +192,7 @@ public static partial class SalesEndpoints
                 """
                 select service_id, price_plan_version_id, desired_start
                 from sales_order_lines where order_id = @Id
-                """, new { id }, tx)).AsList();
+                """, new { Id = id }, tx)).AsList();
             if (lines.Count == 0)
                 throw Rule.Conflict("order_lines_required", "確定するには受注明細が必要です。");
             foreach (var line in lines)
@@ -218,7 +218,7 @@ public static partial class SalesEndpoints
                 """
                 select exists(select 1 from sales_order_lines l join subscriptions s on s.order_line_id = l.id
                               where l.order_id = @Id)
-                """, new { id }, tx))
+                """, new { Id = id }, tx))
                 throw Rule.Conflict("order_has_subscriptions", "サービスを有効化した受注は取り消せません。");
             var updated = await SetOrderState(db, tx, id, "Cancelled");
             var now = clock.GetUtcNow();
@@ -233,7 +233,7 @@ public static partial class SalesEndpoints
         await using var db = await database.Open(ct);
         return await Db.Tx(db, async tx =>
         {
-            await Db.LockTenant(db, tx, tenantId);
+            await Db.RequireTenant(db, tx, tenantId);
             var tenant = await FindTenant(db, tenantId, tx);
             var order = await LockOrder(db, tx, id);
             CheckVersion(body.Version, order.Version);
@@ -242,7 +242,7 @@ public static partial class SalesEndpoints
             CheckCustomer(tenant.CustomerId, order.CustomerId);
             var updated = await db.QuerySingleAsync<Order>(
                 "update sales_orders set tenant_id = @TenantId, version = version + 1 where id = @Id returning *",
-                new { id, tenantId }, tx);
+                new { Id = id, TenantId = tenantId }, tx);
             var now = clock.GetUtcNow();
             await Db.Audit(db, tx, ctx, "order.attach_tenant", "SalesOrder", id, order, updated, now);
             return Results.Ok(await OrderDetail(db, updated, now, tx));
@@ -254,13 +254,13 @@ public static partial class SalesEndpoints
         var (offset, limit) = Db.Paging(page, pageSize);
         var now = clock.GetUtcNow();
         await using var db = await database.Open(ct);
-        await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var tx = db.BeginTransaction(deferred: true);
         var counts = await db.QuerySingleAsync<DashboardCounts>(
             """
             select count(*) as pending_orders,
               count(*) filter (where t.id is null or t.state = 'Provisioned') as unprovisioned,
-              count(*) filter (where t.state in ('Active', 'Suspended') and not a.has_admin) as missing_administrators,
-              count(*) filter (where t.state = 'Active' and a.has_admin and exists (
+              count(*) filter (where t.state in ('Active', 'Suspended') and a.tenant_id is null) as missing_administrators,
+              count(*) filter (where t.state = 'Active' and a.tenant_id is not null and exists (
                   select 1 from sales_order_lines l
                   join price_plan_versions p on p.id = l.price_plan_version_id
                   where l.order_id = o.id and l.desired_start <= @Today
@@ -273,13 +273,12 @@ public static partial class SalesEndpoints
               )) as awaiting_activation
             from sales_orders o
             left join tenants t on t.id = o.tenant_id
-            cross join lateral (select exists(select 1 from tenant_administrators a
-                where a.tenant_id = t.id and a.active) as has_admin) a
+            left join (select distinct tenant_id from tenant_administrators where active) a on a.tenant_id = t.id
             where o.state = 'Confirmed'
-            """, new { today = TokyoDate(now), month = Clock.Month(now), now }, tx);
+            """, new { Today = TokyoDate(now), Month = Clock.Month(now), Now = now }, tx);
         var orders = await db.QueryAsync<OrderSummary>(
             OrderSummarySql + "where o.state = 'Confirmed' order by o.number, o.id limit @Limit offset @Offset",
-            new { limit, offset }, tx);
+            new { Limit = limit, Offset = offset }, tx);
         await tx.CommitAsync(ct);
         return Results.Ok(new { counts.PendingOrders, counts.Unprovisioned, counts.MissingAdministrators, counts.AwaitingActivation, orders });
     }
@@ -294,20 +293,20 @@ public static partial class SalesEndpoints
 
         """;
 
-    private static async Task<Customer> FindCustomer(NpgsqlConnection db, Guid id, NpgsqlTransaction tx, bool forUpdate = false)
+    private static async Task<Customer> FindCustomer(SqliteConnection db, Guid id, SqliteTransaction tx)
         => await db.QuerySingleOrDefaultAsync<Customer>(
-            "select * from customers where id = @Id" + (forUpdate ? " for update" : ""),
-            new { id }, tx) ?? throw Rule.Missing("customer_not_found", "顧客が見つかりません。");
+            "select * from customers where id = @Id",
+            new { Id = id }, tx) ?? throw Rule.Missing("customer_not_found", "顧客が見つかりません。");
 
-    private static async Task<Order> LockOrder(NpgsqlConnection db, NpgsqlTransaction tx, Guid id)
-        => await db.QuerySingleOrDefaultAsync<Order>("select * from sales_orders where id = @Id for update", new { id }, tx)
+    private static async Task<Order> LockOrder(SqliteConnection db, SqliteTransaction tx, Guid id)
+        => await db.QuerySingleOrDefaultAsync<Order>("select * from sales_orders where id = @Id", new { Id = id }, tx)
             ?? throw Rule.Missing("order_not_found", "受注が見つかりません。");
 
-    private static Task<Order> SetOrderState(NpgsqlConnection db, NpgsqlTransaction tx, Guid id, string state)
+    private static Task<Order> SetOrderState(SqliteConnection db, SqliteTransaction tx, Guid id, string state)
         => db.QuerySingleAsync<Order>(
-            "update sales_orders set state = @State, version = version + 1 where id = @Id returning *", new { id, state }, tx);
+            "update sales_orders set state = @State, version = version + 1 where id = @Id returning *", new { Id = id, State = state }, tx);
 
-    private static async Task ValidatePlan(NpgsqlConnection db, NpgsqlTransaction tx, Guid serviceId, Guid pricePlanVersionId, DateOnly desiredStart)
+    private static async Task ValidatePlan(SqliteConnection db, SqliteTransaction tx, Guid serviceId, Guid pricePlanVersionId, DateOnly desiredStart)
     {
         var desiredMonth = new DateOnly(desiredStart.Year, desiredStart.Month, 1);
         if (!await db.ExecuteScalarAsync<bool>(
@@ -315,7 +314,7 @@ public static partial class SalesEndpoints
             select exists(select 1 from price_plan_versions p join services s on s.id = p.service_id
                 where p.id = @PricePlanVersionId and s.id = @ServiceId and s.offered and p.state = 'Published'
                   and p.available_month <= @DesiredMonth)
-            """, new { serviceId, pricePlanVersionId, desiredMonth }, tx))
+            """, new { ServiceId = serviceId, PricePlanVersionId = pricePlanVersionId, DesiredMonth = desiredMonth }, tx))
             throw Rule.Bad("order_plan_unavailable", "提供中のサービスについて希望開始月に選択できる公開済み料金プラン版を指定してください。");
     }
 
