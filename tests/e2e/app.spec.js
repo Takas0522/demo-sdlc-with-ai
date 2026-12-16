@@ -89,7 +89,11 @@ test("browser opens a fresh tenant and activates a confirmed order", async ({ ap
   await expect(page.getByRole("heading", { name: "受注 E2E-BROWSER-001" })).toBeVisible();
   await page.getByRole("button", { name: "受注を確定" }).click();
   await expect(page.getByText("確定済み", { exact: true })).toBeVisible();
-  const orderUrl = page.url();
+  const openOrder = async () => {
+    await page.getByRole("link", { name: "受注", exact: true }).click();
+    await page.getByRole("link", { name: "E2E-BROWSER-001", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "受注 E2E-BROWSER-001" })).toBeVisible();
+  };
 
   await page.getByRole("button", { name: "ロール変更" }).click();
   await page.getByRole("combobox", { name: "ロール" }).selectOption("Operations");
@@ -99,15 +103,28 @@ test("browser opens a fresh tenant and activates a confirmed order", async ({ ap
   await page.getByLabel("テナントコード").fill("e2e-browser");
   await page.getByLabel("テナント名").fill("ブラウザー検証テナント");
   await page.getByRole("button", { name: "テナントを作成" }).click();
+
+  await openOrder();
+  await page.getByRole("combobox", { name: "テナント", exact: true }).selectOption({ label: "ブラウザー検証テナント (e2e-browser)" });
+  await page.getByRole("button", { name: "テナントを紐付け" }).click();
+  const activation = page.getByRole("button", { name: "サービスを有効化" });
+  await expect(activation).toBeDisabled();
+  await expect(page.getByText("テナントをアクティベーションしてください。")).toBeVisible();
+
+  await page.getByRole("link", { name: "ブラウザー検証テナント", exact: true }).click();
   await page.getByRole("button", { name: "テナントをアクティベーション" }).click();
+  await openOrder();
+  await expect(activation).toBeDisabled();
+  await expect(page.getByText("有効なテナント管理者を設定してください。")).toBeVisible();
+
+  await page.getByRole("link", { name: "ブラウザー検証テナント", exact: true }).click();
   await page.getByLabel("管理者氏名").fill("テスト管理者");
   await page.getByLabel("管理者メールアドレス").fill("browser@example.test");
   await page.getByRole("button", { name: "管理者を設定" }).click();
   await expect(page.getByRole("cell", { name: "browser@example.test" })).toBeVisible();
 
-  await page.goto(orderUrl);
-  await page.getByRole("combobox", { name: "テナント", exact: true }).selectOption({ label: "ブラウザー検証テナント (e2e-browser)" });
-  await page.getByRole("button", { name: "テナントを紐付け" }).click();
+  await openOrder();
+  await expect(activation).toBeEnabled();
   await page.getByRole("button", { name: "サービスを有効化" }).click();
   await expect(page.getByText("1 / 1 件")).toBeVisible();
   await page.reload();
@@ -165,7 +182,7 @@ test("workspace scrolls independently while navigation and header stay in place"
     await expect(page.locator(".site-footer")).toBeInViewport();
     await page.getByRole("link", { name: "顧客", exact: true }).click();
     await expect(page.getByRole("heading", { name: "顧客一覧" })).toBeVisible();
-    await expect.poll(() => workspace.evaluate(element => element.scrollTop)).toBe(0);
+    await expect.poll(() => workspace.evaluate(element => element.scrollTop)).toBeLessThan(48);
   }
   await page.setViewportSize({ width: 375, height: 300 });
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

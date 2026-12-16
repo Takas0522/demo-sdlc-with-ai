@@ -4,6 +4,8 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { Client } = require("pg");
 const { test, expect, startProcess, apiDll } = require("./app.fixture");
 
+const demoMonth = "2026-11";
+
 test.use({ actionTimeout: 10_000 });
 
 /** @param {import("@playwright/test").APIResponse} response @param {number} status */
@@ -227,21 +229,43 @@ test("suspension preserves fixed charges and rejects usage by event time", async
     .toHaveProperty("code", "tenant_not_active_during_usage");
 });
 
-test("browser previews, closes and reopens the seeded invoice", async ({ app, page }) => {
-  await page.goto(`${app.webUrl}/#/billing`);
+test("Operations records usage, reviews the invoice, closes the month and reopens the final bill", async ({ app, page }) => {
+  await page.goto(`${app.webUrl}/#/usage`);
   await page.getByRole("combobox", { name: "ロール", exact: true }).selectOption("Operations");
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
   await page.getByRole("combobox", { name: "テナント", exact: true })
     .selectOption({ label: "北星商事 本社 (hokusei-hq)" });
-  await page.getByLabel("対象月").fill("2026-11");
+  await page.getByLabel("対象月").fill(demoMonth);
+  await page.getByRole("button", { name: "利用実績を検索" }).click();
+  const contracts = page.getByRole("combobox", { name: "対象サービス契約" });
+  const flow = contracts.locator("option").filter({ hasText: "Aoba Flow" });
+  await expect(flow).toHaveCount(1);
+  await contracts.selectOption({ label: await flow.innerText() });
+  await page.getByLabel("開始日時").fill(`${demoMonth}-18T10:00:00`);
+  await page.getByLabel("終了日時").fill(`${demoMonth}-18T10:00:00`);
+  await page.getByLabel("シード値").fill("17");
+  await page.getByLabel("イベント数").fill("2");
+  await page.getByLabel("疑似ユーザー数").fill("1");
+  await page.getByRole("button", { name: "利用実績を生成", exact: true }).click();
+  await expect(page.getByText("利用実績を生成しました。")).toBeVisible();
+  await expect(page.locator("dl.facts").filter({ hasText: "バッチ ID" })).toContainText(/イベント数\s*2/);
+  await page.getByRole("button", { name: "前回の条件で再送" }).click();
+  await expect(page.getByText("同じ条件とキーで再送しました。新たなバッチは追加されません。")).toBeVisible();
+
+  await page.goto(`${app.webUrl}/#/billing`);
+  await page.getByRole("combobox", { name: "テナント", exact: true })
+    .selectOption({ label: "北星商事 本社 (hokusei-hq)" });
+  await page.getByLabel("対象月").fill(demoMonth);
   await page.getByRole("button", { name: "請求プレビューを表示" }).click();
   await expect(page.getByRole("table", { name: "請求明細" }).getByText("Aoba Flow")).toBeVisible();
+  await expect(page.getByRole("table", { name: "請求明細" })).toContainText("21,753 円");
+  await expect(page.getByText("40,428 円")).toBeVisible();
   await page.getByRole("checkbox", { name: "内容を確認し、この月の請求を確定する" }).check();
   await page.getByRole("button", { name: "月次締めを実行" }).click();
   await page.getByRole("link", { name: "確定請求を表示" }).click();
   await expect(page.getByRole("heading", { name: "2026-11 の確定請求" })).toBeVisible();
-  await expect(page.getByText(/40,425/)).toBeVisible();
+  await expect(page.getByText("40,428 円")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "2026-11 の確定請求" })).toBeVisible();
-  await expect(page.getByText(/40,425/)).toBeVisible();
+  await expect(page.getByText("40,428 円")).toBeVisible();
 });
