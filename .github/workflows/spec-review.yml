@@ -64,7 +64,8 @@ jobs:
         with:
           ref: ${{ needs.installation.outputs.trusted-sha }}
           persist-credentials: false
-      - name: Require independent current head/base specification review
+      - name: Require explicit current head/base specification review
         env:
           GH_TOKEN: ${{ github.token }}
+          SPEC_REVIEW_ALLOW_OWNER_SELF_REVIEW: ${{ vars.SPEC_REVIEW_ALLOW_OWNER_SELF_REVIEW }}
         run: python3 .github/scripts/spec_review.py

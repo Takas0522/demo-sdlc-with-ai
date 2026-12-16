@@ -31,11 +31,15 @@ def protected_changes(files):
     })
 
 
-def attesting_reviewers(comments, sha, base_sha, base_ref, author):
+def attesting_reviewers(comments, sha, base_sha, base_ref, author, *, self_review_owner=None):
     decisions = {}
     for comment in sorted(comments, key=lambda item: (item["updated_at"], item["id"])):
         user = comment["user"]
-        if user["type"] != "User" or user["login"].casefold() == author.casefold():
+        if user["type"] != "User":
+            continue
+        if user["login"].casefold() == author.casefold() and (
+            self_review_owner is None or author.casefold() != self_review_owner.casefold()
+        ):
             continue
         command = COMMAND.fullmatch(comment["body"].strip())
         if command and (command["sha"], command["base_sha"], command["base_ref"]) == (sha, base_sha, base_ref):
@@ -81,21 +85,29 @@ class GitHub:
         })
 
 
-def evaluate(github, pr, files, comments):
+def evaluate(github, pr, files, comments, *, allow_owner_self_review=False):
     changes = protected_changes(files)
     if not changes:
         return "No protected specification or implementation changes.", changes
     if pr["draft"]:
-        raise ValueError("Protected changes need a ready PR and independent specification diff review.")
+        raise ValueError("Protected changes need a ready PR and explicit specification diff review.")
+    owner = github.repository.split("/")[0] if allow_owner_self_review else None
     reviewers = attesting_reviewers(
         comments, pr["head"]["sha"], pr["base"]["sha"], pr["base"]["ref"], pr["user"]["login"],
+        self_review_owner=owner,
     )
     for login in reviewers:
         permission = github.request(f"collaborators/{quote(login, safe='')}/permission")["permission"]
         if permission in {"write", "maintain", "admin"}:
+            if login.casefold() == pr["user"]["login"].casefold():
+                return f"Solo-demo owner self-review by {login}; independent review not performed.", changes
             return f"Current head/base specification diff attested by {login}.", changes
+    reviewer = (
+        "Write/maintain/admin reviewer (repository owner self-review allowed in solo-demo mode)"
+        if allow_owner_self_review else "Independent write/maintain/admin reviewer"
+    )
     raise ValueError(
-        "Independent write/maintain/admin reviewer must comment: "
+        f"{reviewer} must comment: "
         "/spec-review <current full head SHA> <current full base SHA> <current base branch>"
     )
 
@@ -114,7 +126,7 @@ def review_identity(pr):
     )
 
 
-def evaluate_head(github, sha, prs):
+def evaluate_head(github, sha, prs, *, allow_owner_self_review=False):
     try:
         messages = []
         identities = []
@@ -129,7 +141,9 @@ def evaluate_head(github, sha, prs):
             if len(files) != pr["changed_files"]:
                 raise ValueError("PR file list is incomplete or changed during review; rerun the gate.")
             comments = github.pages(f"issues/{number}/comments")
-            message, changes = evaluate(github, pr, files, comments)
+            message, changes = evaluate(
+                github, pr, files, comments, allow_owner_self_review=allow_owner_self_review,
+            )
             messages.append(f"PR #{number}: {message} Protected changed files: {len(changes)}.")
             identities.append(review_identity(pr))
         latest = [review_identity(pr) for pr in open_prs(github) if pr["head"]["sha"] == sha]
@@ -153,6 +167,7 @@ def main():
     if os.environ["GITHUB_EVENT_NAME"] == "issue_comment" and "pull_request" not in event["issue"]:
         return
     github = GitHub()
+    allow_owner_self_review = os.environ.get("SPEC_REVIEW_ALLOW_OWNER_SELF_REVIEW") == "true"
     prs = open_prs(github)
     heads = sorted({pr["head"]["sha"] for pr in prs})
     for sha in heads:
@@ -161,7 +176,10 @@ def main():
     # Commit statuses are shared across PRs, so never publish a per-PR success.
     for sha in heads:
         try:
-            evaluate_head(github, sha, [pr for pr in prs if pr["head"]["sha"] == sha])
+            evaluate_head(
+                github, sha, [pr for pr in prs if pr["head"]["sha"] == sha],
+                allow_owner_self_review=allow_owner_self_review,
+            )
         except (ValueError, RuntimeError, URLError, TimeoutError) as error:
             failures.append(f"{sha}: {error}")
     if failures:
